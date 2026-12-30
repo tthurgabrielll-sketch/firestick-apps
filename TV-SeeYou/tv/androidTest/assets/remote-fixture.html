@@ -1,0 +1,37 @@
+<!doctype html><html lang=pt-BR><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Fixture sintética de navegação</title>
+<style>
+html,body{margin:0;background:#121d2c;color:white;font:20px sans-serif;}
+#layout{display:flex;gap:24px;padding:90px 24px 24px;}
+.pane{height:280px;overflow-y:auto;display:flex;flex-direction:column;width:230px;gap:12px}
+#right{width:460px}
+button,input{font:inherit;box-sizing:border-box;min-height:60px;flex-shrink:0;width:100%;text-align:left}
+#bottomNav{position:fixed;bottom:8px;left:25%;width:50%;height:64px;display:flex;background:#283743}
+#bottomNav button{width:25%;text-align:center}
+[hidden]{display:none!important}
+</style>
+<nav id=bottomNav aria-label="Menu">
+ <button id=b0>Início</button><button id=b1>Explorar</button><button id=b2>Ao Vivo</button><button id=b3>Perfil</button>
+</nav>
+<div id=layout>
+ <div class=pane id=left><input id=search type=search placeholder="Buscar canal"><button id=c0>Categoria 1</button><button id=c1>Categoria 2</button><button id=c2>Categoria 3</button><button id=c3>Categoria 4</button><button id=c4>Categoria 5</button><button id=c5>Categoria 6</button></div>
+ <div class=pane id=right><button id=r0>Canal 1</button><button id=r1>Canal 2</button><button id=r2>Canal 3</button><button id=r3>Canal 4</button><button id=r4>Canal 5</button><button id=r5>Canal 6</button><button id=r6>Canal 7</button></div>
+</div>
+<div id=details hidden><button id=back>Voltar</button><button id=play>Reproduzir</button><button id=more>Mais informações</button></div>
+<div id=player hidden><button id=stop>Fechar</button><p>Reprodução de teste, sem mídia externa.</p></div>
+<script>
+const q=id=>document.getElementById(id);
+history.replaceState({key:'catalog'},'',location.href);
+function page(){
+ const detail=location.hash==='#details';
+ q('layout').hidden=detail;q('details').hidden=!detail;
+}
+window.addEventListener('popstate',page);
+q('r6').addEventListener('click',()=>{history.pushState({key:'details'},'','#details');page()});
+q('back').addEventListener('click',()=>history.back());
+q('play').addEventListener('click',()=>{q('player').hidden=false;if(q('player').requestFullscreen)q('player').requestFullscreen()});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)q('player').hidden=true});
+q('stop').addEventListener('click',()=>document.exitFullscreen());
+
+</script>

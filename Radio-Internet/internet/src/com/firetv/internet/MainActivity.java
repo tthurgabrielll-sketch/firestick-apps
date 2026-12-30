@@ -49,9 +49,16 @@ public class MainActivity extends Activity{
  private void injectIfNeeded(WebView v,String u){
   if(shield()&&!earlySupported){if(!pageFilter.isEmpty())v.evaluateJavascript(pageFilter,null);if(Shields.isYouTube(u)&&!earlyFilter.isEmpty())v.evaluateJavascript(earlyFilter,null);}
  }
+ private boolean directLink(WebView v,String destination){
+  WebView.HitTestResult hit=v.getHitTestResult();
+  if(hit==null)return false;
+  int type=hit.getType();
+  if(type!=WebView.HitTestResult.SRC_ANCHOR_TYPE&&type!=WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)return false;
+  return NavigationGuard.sameDestination(hit.getExtra(),destination);
+ }
  private boolean rejectMain(String u){return !Shields.allowed(u)||(shield()&&(Shields.block(u)||!navigationGuard.permits(u)));}
  private void recoverUnexpected(WebView v,String u){
-  if(v!=web||home||recoveringRedirect)return;v.stopLoading();blockNotice();
+  if(v!=web||home)return;v.stopLoading();if(recoveringRedirect){recoveringRedirect=false;showHome();return;}blockNotice();
   if(committedUrl.isEmpty()||!navigationGuard.permits(committedUrl)){recoveringRedirect=false;showHome();return;}
   recoveringRedirect=true;final String safe=committedUrl;h.post(()->{if(v==web&&!home){navigationGuard.approve(safe);currentUrl=safe;configureDocumentShield();v.loadUrl(safe);}});
  }
@@ -63,16 +70,19 @@ public class MainActivity extends Activity{
   web.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){String u=r.getUrl().toString();if(shield()&&(Shields.block(u)||(r.isForMainFrame()&&!navigationGuard.permits(u)))){blocked.incrementAndGet();if(r.isForMainFrame())h.post(()->{if(v==web&&!home&&u.equals(v.getUrl())&&rejectMain(u))recoverUnexpected(v,u);});return emptyResponse();}return null;}
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){String u=r.getUrl().toString();if(!r.isForMainFrame()){if(shield()&&Shields.block(u)){blocked.incrementAndGet();return true;}return !Shields.allowed(u)&&!u.startsWith("blob:")&&!u.startsWith("about:")&&!u.startsWith("data:");}if(!Shields.allowed(u)){blocked.incrementAndGet();return true;}if(shield()&&Shields.block(u)){blockNotice();return true;}if(!shield()){navigationGuard.approve(u);return false;}
-     if(navigationGuard.permits(u))return false;
+     if(navigationGuard.permits(u)){
+       if(!navigationGuard.acceptInSite(u,committedUrl,r.hasGesture(),r.isRedirect())){blocked.incrementAndGet();return true;}
+       return false;
+     }
      // Never auto-approve a different host, including known authentication hosts:
      // the user can allow a specific external link after seeing its destination.
-     if(r.hasGesture()&&!r.isRedirect()&&!redirectDialog){redirectDialog=true;new AlertDialog.Builder(MainActivity.this).setTitle("Abrir outro site?").setMessage(Shields.host(u)).setNegativeButton("Bloquear",(a,b)->blocked.incrementAndGet()).setPositiveButton("Abrir",(a,b)->{openApproved(u);}).setOnDismissListener(d->redirectDialog=false).show();}
+     if(full==null&&r.hasGesture()&&!r.isRedirect()&&directLink(v,u)&&!redirectDialog){redirectDialog=true;new AlertDialog.Builder(MainActivity.this).setTitle("Abrir outro site?").setMessage(Shields.host(u)).setNegativeButton("Bloquear",(a,b)->blocked.incrementAndGet()).setPositiveButton("Abrir",(a,b)->{openApproved(u);}).setOnDismissListener(d->redirectDialog=false).show();}
      else blocked.incrementAndGet();return true;
    }
-   @Override public void onPageStarted(WebView v,String u,Bitmap icon){if(home)return;if(mediaSession!=null)mediaSession.reset();if(rejectMain(u)){recoverUnexpected(v,u);return;}navigationGuard.approve(u);currentUrl=u;injectIfNeeded(v,u);if(activeTab>=0&&activeTab<tabs.size())tabs.set(activeTab,u);}
-   @Override public void onPageCommitVisible(WebView v,String u){if(!home&&!rejectMain(u)&&u.equals(v.getUrl()))committedUrl=u;}
+   @Override public void onPageStarted(WebView v,String u,Bitmap icon){if(home)return;if(mediaSession!=null)mediaSession.reset();if(rejectMain(u)){recoverUnexpected(v,u);return;}currentUrl=u;injectIfNeeded(v,u);if(activeTab>=0&&activeTab<tabs.size())tabs.set(activeTab,u);}
+   @Override public void onPageCommitVisible(WebView v,String u){if(!home&&!rejectMain(u)&&u.equals(v.getUrl())){committedUrl=u;navigationGuard.committed();injectIfNeeded(v,u);}}
    @Override public void doUpdateVisitedHistory(WebView v,String u,boolean reload){if(!home&&rejectMain(u))recoverUnexpected(v,u);}
-   @Override public void onPageFinished(WebView v,String u){if(home||!u.equals(v.getUrl())||rejectMain(u))return;committedUrl=u;recoveringRedirect=false;if(shield()){v.evaluateJavascript(Shields.css(),null);injectIfNeeded(v,u);}if(resetHistory){v.clearHistory();resetHistory=false;}remember(u);if(mediaSession!=null){mediaSession.attach(v);mediaSession.setVisible(activityVisible);}}
+   @Override public void onPageFinished(WebView v,String u){if(home||!u.equals(v.getUrl())||rejectMain(u))return;committedUrl=u;navigationGuard.committed();recoveringRedirect=false;if(shield()){v.evaluateJavascript(Shields.css(),null);injectIfNeeded(v,u);}if(resetHistory){v.clearHistory();resetHistory=false;}remember(u);if(mediaSession!=null){mediaSession.attach(v);mediaSession.setVisible(activityVisible);}}
    @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT<26)return false;if(mediaSession!=null){mediaSession.setVisible(false);mediaSession.attach(null);}webPanel.removeView(v);documentShield=null;genericShield=null;shieldInstalled=false;v.destroy();web=null;recreate();return true;}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler x,SslError error){x.cancel();Ui.toast(MainActivity.this,"Conexão insegura bloqueada.");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()&&!home)Ui.toast(MainActivity.this,"Não foi possível abrir esta página.");}
@@ -211,5 +221,6 @@ public class MainActivity extends Activity{
  @Override protected void onStop(){activityVisible=false;if(mediaSession!=null)mediaSession.setVisible(false);super.onStop();}
  @Override protected void onPause(){super.onPause();new Thread(()->android.webkit.CookieManager.getInstance().flush()).start();} @Override protected void onDestroy(){if(mediaSession!=null)mediaSession.release();h.removeCallbacksAndMessages(null);hideFull();if(documentShield!=null)documentShield.remove();if(genericShield!=null)genericShield.remove();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
+
 
 

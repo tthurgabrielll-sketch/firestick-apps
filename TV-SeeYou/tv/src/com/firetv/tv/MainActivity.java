@@ -17,6 +17,9 @@ import android.webkit.*;
 import androidx.webkit.*;
 import com.firetv.common.*;
 import java.io.*;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
@@ -27,10 +30,10 @@ public class MainActivity extends Activity {
  private FrameLayout panel;private WebView web;private View full;private LinearLayout errorPanel;
  private WebChromeClient.CustomViewCallback fullCallback;
  private boolean tv,early=false,remoteBusy=false,loading=false,menuLong=false,selectBusy=false,pendingOk=false;
- private long lastOk=0;private String failedUrl=HOME;
+ private boolean backBusy=false;private long lastOk=0;private String failedUrl=HOME;
  private volatile String current=HOME;
- private String shields="",navigation="";
- private ScriptHandler shieldHandler,navHandler;
+ private String shields="",navigation="",compat="";private boolean compatEarly=false;
+ private ScriptHandler shieldHandler,navHandler,compatHandler;
  private int pageGeneration=0,moveToken=0,queuedKey=0;private String queuedDirection=null,pendingVoice="";private boolean pendingTune=false;private int voiceGeneration=0;private String pendingSelection="";private long selectionDeadline=0;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private boolean local(String u){return u!=null&&u.startsWith("https://")&&Shields.suffix(Shields.host(u),"seeyou.tube");}
@@ -44,7 +47,7 @@ public class MainActivity extends Activity {
   panel=new FrameLayout(this);panel.setBackgroundColor(0xff101722);setContentView(panel);
   web=new WebView(this);web.setBackgroundColor(0xff101722);web.setFocusable(true);web.setFocusableInTouchMode(true);
   panel.addView(web,new FrameLayout.LayoutParams(-1,-1));
-  shields=asset("shields.js");navigation=asset("navigation.js");configure();
+  shields=asset("shields.js");navigation=asset("navigation.js");compat=asset("compat.js");configure();
   // Keep the WebView cache warm; do not clear it while a page is loading or playing.
   if(b==null||web.restoreState(b)==null)web.loadUrl(HOME);
   web.requestFocus();if(b==null){if(!handleCentral(getIntent()))handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.TV));}else{pendingVoice=b.getString("voiceQuery","");pendingTune=b.getBoolean("voiceTune",false);}
@@ -56,7 +59,7 @@ public class MainActivity extends Activity {
   CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
   HashSet<String> origins=new HashSet<>(Arrays.asList("https://seeyou.tube","https://*.seeyou.tube"));
   if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
-    try{if(!shields.isEmpty())shieldHandler=WebViewCompat.addDocumentStartJavaScript(web,shields,origins);
+    try{if(!compat.isEmpty()){compatHandler=WebViewCompat.addDocumentStartJavaScript(web,compat,origins);compatEarly=true;}if(!shields.isEmpty())shieldHandler=WebViewCompat.addDocumentStartJavaScript(web,shields,origins);
         if(tv&&!navigation.isEmpty())navHandler=WebViewCompat.addDocumentStartJavaScript(web,navigation,origins);
         early=true;
     }catch(RuntimeException ignored){}
@@ -65,7 +68,7 @@ public class MainActivity extends Activity {
     try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return null;}});}catch(RuntimeException ignored){}
   }
   web.setWebViewClient(new WebViewClient(){
-   @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return null;}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return compatEarly?null:compatBootstrap(r);}
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
     String u=r.getUrl().toString();
     if(!r.isForMainFrame())return Shields.block(u)||(!Shields.allowed(u)&&!u.startsWith("blob:")&&!u.startsWith("about:"));
@@ -74,17 +77,17 @@ public class MainActivity extends Activity {
     if(r.hasGesture())new AlertDialog.Builder(MainActivity.this).setTitle("Abrir link externo?").setMessage(Shields.host(u)).setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(a,b)->v.loadUrl(u)).show();
     else blocked.incrementAndGet();return true;
    }
-   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;remoteBusy=false;selectBusy=false;pendingOk=false;queuedDirection=null;loading=true;hideError();}
-   @Override public void onPageFinished(WebView v,String u){if(!Objects.equals(u,v.getUrl()))return;loading=false;if(local(u)){if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);else if(!pendingSelection.isEmpty()&&SystemClock.elapsedRealtime()<selectionDeadline){final String q=pendingSelection;final int gen=pageGeneration,token=voiceGeneration;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}}}
+   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;backBusy=false;remoteBusy=false;selectBusy=false;pendingOk=false;queuedDirection=null;loading=true;hideError();if(!compatEarly&&local(u)&&!compat.isEmpty())v.evaluateJavascript(compat,null);}
+   @Override public void onPageFinished(WebView v,String u){if(!Objects.equals(u,v.getUrl()))return;loading=false;if(local(u)){if(!compatEarly&&!compat.isEmpty())v.evaluateJavascript(compat,null);if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);else if(!pendingSelection.isEmpty()&&SystemClock.elapsedRealtime()<selectionDeadline){final String q=pendingSelection;final int gen=pageGeneration,token=voiceGeneration;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}}}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();say("Conexão insegura bloqueada");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){loading=false;showError(r.getUrl().toString(),"Não foi possível conectar ao SeeYou.");}}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame()&&e.getStatusCode()>=500){loading=false;showError(r.getUrl().toString(),"O servidor do SeeYou não respondeu.");}}
-   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT>=26){String retry=local(current)?current:HOME;hideFull();panel.removeView(v);shieldHandler=null;navHandler=null;v.destroy();web=new WebView(MainActivity.this);web.setBackgroundColor(0xff101722);web.setFocusable(true);web.setFocusableInTouchMode(true);panel.addView(web,0,new FrameLayout.LayoutParams(-1,-1));early=false;configure();showError(retry,"A página foi interrompida. Tente continuar.");return true;}return false;}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT>=26){String retry=local(current)?current:HOME;hideFull();panel.removeView(v);shieldHandler=null;navHandler=null;compatHandler=null;compatEarly=false;v.destroy();web=new WebView(MainActivity.this);web.setBackgroundColor(0xff101722);web.setFocusable(true);web.setFocusableInTouchMode(true);panel.addView(web,0,new FrameLayout.LayoutParams(-1,-1));early=false;configure();showError(retry,"A página foi interrompida. Tente continuar.");return true;}return false;}
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onCreateWindow(WebView w,boolean d,boolean g,Message m){blocked.incrementAndGet();return false;}
    @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
-   @Override public void onShowCustomView(View v,CustomViewCallback cb){if(full!=null){cb.onCustomViewHidden();return;}full=v;fullCallback=cb;panel.addView(v,new FrameLayout.LayoutParams(-1,-1));v.requestFocus();}
+   @Override public void onShowCustomView(View v,CustomViewCallback cb){if(full!=null){cb.onCustomViewHidden();return;}full=v;fullCallback=cb;panel.addView(v,new FrameLayout.LayoutParams(-1,-1));web.setVisibility(View.INVISIBLE);v.requestFocus();}
    @Override public void onHideCustomView(){hideFull();}
   });
   web.setDownloadListener((u,a,c,m,l)->say("Downloads automáticos bloqueados"));
@@ -98,21 +101,71 @@ public class MainActivity extends Activity {
   Button home=new Button(this);home.setText("Início");home.setOnClickListener(v->{hideError();if(web!=null)web.loadUrl(HOME);});errorPanel.addView(home);
   panel.addView(errorPanel,new FrameLayout.LayoutParams(-1,-1));retry.requestFocus();
  }
+ // Old WebViews cannot always inject at document start. In that case only, prepend
+ // the standards-compatible UUID shim to the site's public same-origin Vite bootstrap.
+ // Never intercept HTML, authentication, API, audio/video, or arbitrary third-party resources.
+ private WebResourceResponse compatBootstrap(WebResourceRequest r){
+  android.net.Uri uri=r.getUrl();
+  if(compat.isEmpty()||r.isForMainFrame()||!"GET".equals(r.getMethod())||
+     !"https".equalsIgnoreCase(uri.getScheme())||!"seeyou.tube".equalsIgnoreCase(uri.getHost())||
+     uri.getPort()!=-1||uri.getQuery()!=null||uri.getPath()==null||
+     !uri.getPath().matches("/assets/index-[A-Za-z0-9_-]+\\.js"))return null;
+  HttpsURLConnection connection=null;
+  try{
+   connection=(HttpsURLConnection)new URL(uri.toString()).openConnection();
+   connection.setConnectTimeout(8000);connection.setReadTimeout(12000);
+   connection.setInstanceFollowRedirects(false);
+   connection.setRequestProperty("Accept","application/javascript, text/javascript, */*;q=0.5");
+   connection.setRequestProperty("Accept-Encoding","identity");
+   String agent=r.getRequestHeaders().get("User-Agent");
+   if(agent!=null)connection.setRequestProperty("User-Agent",agent);
+   // This static asset is publicly served. Do not forward cookies, authorization or other credentials.
+   int code=connection.getResponseCode();String mime=connection.getContentType();
+   if(code!=200||mime==null||!mime.toLowerCase(Locale.ROOT).contains("javascript")||
+      connection.getContentLengthLong()>16L*1024*1024){connection.disconnect();return null;}
+   final HttpsURLConnection owned=connection;
+   InputStream source=new FilterInputStream(connection.getInputStream()){
+    @Override public void close() throws IOException{try{super.close();}finally{owned.disconnect();}}
+   };
+   InputStream prefix=new ByteArrayInputStream((compat+"\n;\n").getBytes(StandardCharsets.UTF_8));
+   android.util.Log.i("SeeYouCompat","Applied UUID compatibility to public bootstrap");
+   return new WebResourceResponse("application/javascript","UTF-8",200,"OK",
+       Collections.singletonMap("Cache-Control","no-store"),new SequenceInputStream(prefix,source));
+  }catch(IOException|RuntimeException e){
+   if(connection!=null)connection.disconnect();
+   android.util.Log.w("SeeYouCompat","Could not apply bootstrap compatibility; using original WebView request");
+   return null;
+  }
+ }
  private boolean keyboardVisible(){
   if(Build.VERSION.SDK_INT>=30){WindowInsets in=getWindow().getDecorView().getRootWindowInsets();if(in!=null&&in.isVisible(WindowInsets.Type.ime()))return true;}
   Rect r=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(r);android.util.DisplayMetrics dm=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(dm);return dm.heightPixels-r.height()>Ui.dp(this,150);
  }
- private void hideFull(){if(full==null)return;panel.removeView(full);full=null;if(fullCallback!=null){fullCallback.onCustomViewHidden();fullCallback=null;}if(web!=null)web.requestFocus();}
- private void back(){if(full!=null){hideFull();return;}if(web==null)return;if(errorPanel!=null){hideError();web.loadUrl(HOME);return;}if(web.canGoBack()){web.goBack();return;}if(!HOME.equals(current)){web.loadUrl(HOME);return;}finish();}
+ private void hideFull(){if(full==null)return;panel.removeView(full);full=null;if(fullCallback!=null){fullCallback.onCustomViewHidden();fullCallback=null;}if(web!=null){web.setVisibility(View.VISIBLE);web.requestFocus();}}
+ private void navigateBack(){
+  if(web.canGoBack()){web.goBack();return;}
+  if(!HOME.equals(current)){web.loadUrl(HOME);return;}
+  say("Você está no início. Use o botão Casa para sair.");
+ }
+ private void back(){
+  if(full!=null){hideFull();return;}if(web==null||backBusy)return;
+  if(errorPanel!=null){hideError();web.loadUrl(HOME);return;}
+  backBusy=true;final int gen=pageGeneration;
+  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.back() : false",r->{
+   backBusy=false;if(web==null||gen!=pageGeneration)return;
+   if(!"true".equals(r))navigateBack();
+  });
+  handler.postDelayed(()->{if(gen==pageGeneration)backBusy=false;},700);
+ }
  private void nativeKey(int k){if(web==null)return;long t=SystemClock.uptimeMillis();web.dispatchKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,k,0));web.dispatchKeyEvent(new KeyEvent(t,t+1,KeyEvent.ACTION_UP,k,0));}
  private void direction(int key,String dir){
   if(web==null)return;if(remoteBusy||selectBusy){queuedKey=key;queuedDirection=dir;return;}
   remoteBusy=true;final int gen=pageGeneration,token=++moveToken;
   Runnable finish=()->{if(gen!=pageGeneration||token!=moveToken)return;remoteBusy=false;if(pendingOk){pendingOk=false;queuedDirection=null;select();return;}if(queuedDirection!=null){int k=queuedKey;String d=queuedDirection;queuedDirection=null;direction(k,d);}};
   handler.postDelayed(()->{if(gen==pageGeneration&&token==moveToken&&remoteBusy){moveToken++;remoteBusy=false;pendingOk=false;queuedDirection=null;}},600);
-  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.move('"+dir+"') : null",r->{if(gen!=pageGeneration||token!=moveToken)return;if("null".equals(r)&&!loading)nativeKey(key);finish.run();});
+  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.move('"+dir+"') : null",r->{if(gen!=pageGeneration||token!=moveToken)return;if(("null".equals(r)||"false".equals(r))&&!loading)nativeKey(key);finish.run();});
  }
- private void focusBottom(){if(web!=null)web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.focusBottom() : false",r->{if(!"true".equals(r))say("O menu ainda não está disponível.");});}
+ private void focusBottom(){if(web!=null)web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.focusMenu() : false",r->{if(!"true".equals(r))say("O menu ainda não está disponível.");});}
  private void handleVoice(VoiceCommand command){
   if(command==null||VoiceRouter.forward(this,command,VoiceCommand.App.TV))return;
   localVoice(command.query,command.play);
@@ -198,6 +251,7 @@ public class MainActivity extends Activity {
  }
  @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("voiceQuery",pendingVoice);b.putBoolean("voiceTune",pendingTune);if(web!=null)web.saveState(b);}
  @Override protected void onPause(){super.onPause();new Thread(()->CookieManager.getInstance().flush()).start();}
- @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);hideFull();if(shieldHandler!=null)shieldHandler.remove();if(navHandler!=null)navHandler.remove();if(web!=null){web.stopLoading();panel.removeView(web);web.destroy();web=null;}super.onDestroy();}
+ @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);hideFull();if(shieldHandler!=null)shieldHandler.remove();if(navHandler!=null)navHandler.remove();if(compatHandler!=null)compatHandler.remove();if(web!=null){web.stopLoading();panel.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }
+
 

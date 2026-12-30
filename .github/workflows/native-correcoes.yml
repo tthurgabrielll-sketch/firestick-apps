@@ -1,0 +1,148 @@
+name: Internet e SeeYou — correções e testes Android TV
+on:
+  push:
+    branches: [firetv-correcoes-0.9.0]
+    paths: ['Radio-Internet/**','TV-SeeYou/**','.github/workflows/native-correcoes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - name: Test redirect policy and browser syntax
+        run: |
+          mkdir -p /tmp/firetv-check
+          javac -d /tmp/firetv-check Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
+          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
+          node --check TV-SeeYou/tv/assets/navigation.js
+          node --check Radio-Internet/internet/assets/page-shields.js
+      - name: Tests in real Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+          node Radio-Internet/tests/page-shield-browser.js
+          CHROME_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')" node TV-SeeYou/tests/navigation-browser.js
+      - name: Install Android TV emulator and build tools
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libnss3 libx11-6 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6 libxkbcommon0 libgl1 libegl1 libgbm1
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator"
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/emulator-ldd.txt
+          # qemu alone does not inherit the SDK emulator launcher's bundled Qt/library paths.
+          # Test the official launcher instead of treating that ldd diagnostic as a failure.
+          "$ANDROID_HOME/emulator/emulator" -version
+          sdkmanager --list --channel=0 > /tmp/sdk-packages.txt
+          image="system-images;android-34;android-tv;x86_64"
+          if ! grep -Fq "$image" /tmp/sdk-packages.txt; then
+            image="system-images;android-30;android-tv;x86"
+          fi
+          sdkmanager "$image"
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          echo "SEEYOU_TV_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Compile debug application and instrumentation (not navigation validation)
+        working-directory: TV-SeeYou
+        run: gradle --no-daemon :tv:assembleDebug :tv:assembleDebugAndroidTest
+      - name: Start emulator and exercise actual Android WebView using D-pad events
+        working-directory: TV-SeeYou
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-evidence
+          emulator="$ANDROID_HOME/emulator/emulator"
+          # Create the AVD in the same step and explicit home used by the emulator.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/seeyou-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="${SEEYOU_TV_IMAGE:?missing Android TV image}"
+          printf 'no\n' | avdmanager create avd -n seeyou_tv -k "$image" -p "$ANDROID_AVD_HOME/seeyou_tv.avd" --force
+          ls -la "$ANDROID_AVD_HOME"
+          test -f "$ANDROID_AVD_HOME/seeyou_tv.ini"
+          test -f "$ANDROID_AVD_HOME/seeyou_tv.avd/config.ini"
+          "$emulator" -version
+          "$emulator" -list-avds | tee test-evidence/avds.txt
+          grep -qx seeyou_tv test-evidence/avds.txt
+          if "$emulator" -accel-check 2>&1 | tee test-evidence/accel-check.txt | grep -q 'is installed and usable'; then
+            accel=on
+          elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            accel=auto
+          else
+            accel=off
+          fi
+          echo "Acceleration: $accel"
+          adb start-server
+          "$emulator" -avd seeyou_tv -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel "$accel" -cores 2 -memory 2048 -verbose >test-evidence/emulator.log 2>&1 &
+          emu_pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "Emulator/test failed ($rc)"; tail -150 test-evidence/emulator.log || true; fi' EXIT
+          deadline=$((SECONDS+600))
+          until timeout 8 adb -s emulator-5554 get-state 2>/dev/null | grep -qx device; do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then echo "Emulator exited before ADB became available"; exit 1; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "ADB not connected after 10 minutes"; exit 124; fi
+            adb devices -l
+            sleep 10
+          done
+          deadline=$((SECONDS+600))
+          until [ "$(timeout 8 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then echo "Emulator exited before boot completed"; exit 1; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "Android did not complete startup"; exit 124; fi
+            echo "Waiting for Android to boot"
+            sleep 10
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell pm list features >test-evidence/features.txt
+          grep -q android.software.leanback test-evidence/features.txt
+          gradle --no-daemon :tv:connectedDebugAndroidTest
+      - name: Collect evidence from Android independently of build status
+        if: always()
+        working-directory: TV-SeeYou
+        run: |
+          mkdir -p test-evidence
+          tail -150 test-evidence/emulator.log || true
+          timeout 15 adb logcat -d >test-evidence/logcat.txt 2>&1 || true
+          grep -Ei "SeeYouCompat|chromium.*(ERR_|CONSOLE)|net::ERR_|WebView.*(error|exception)" test-evidence/logcat.txt | tail -40 || true
+          timeout 15 adb exec-out screencap -p >test-evidence/last-screen.png || rm -f test-evidence/last-screen.png
+          timeout 10 adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-android-navigation-evidence
+          path: |
+            TV-SeeYou/test-evidence/
+            TV-SeeYou/tv/build/reports/androidTests/
+            TV-SeeYou/tv/build/outputs/androidTest-results/
+      - name: Compile TV only after both emulator tests pass
+        working-directory: TV-SeeYou
+        run: gradle --no-daemon :tv:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-unsigned-for-signing
+          path: TV-SeeYou/tv/build/outputs/apk/release/tv-release-unsigned.apk
+          if-no-files-found: error
+      - name: Compile Internet after protection checks
+        working-directory: Radio-Internet
+        run: gradle --no-daemon :internet:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internet-unsigned-for-signing
+          path: Radio-Internet/internet/build/outputs/apk/release/internet-release-unsigned.apk
+          if-no-files-found: error

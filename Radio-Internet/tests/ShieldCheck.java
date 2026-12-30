@@ -25,6 +25,16 @@ public class ShieldCheck {
   check(!guard.permits("https://www.example.com:8443/"),"alternate port");
   guard.approve("https://first.github.io/");check(!guard.permits("https://second.github.io/"),"shared-host tenant isolation");
   guard.approve("http://example.org");check(guard.permits("https://example.org/"),"HTTPS upgrade");
+  guard.approve("https://example.org/watch");
+  check(guard.acceptInSite("https://example.org/next","",false,true),"initial same-host redirect");
+  guard.committed();
+  check(!guard.acceptInSite("https://example.org/popunder","https://example.org/watch",false,false),"unsolicited same-host path");
+  check(!guard.acceptInSite("https://example.org/popunder","https://example.org/watch",true,true),"gesture inherited by redirect");
+  check(guard.acceptInSite("https://example.org/channel","https://example.org/watch",true,false),"intentional same-host selection");
+  check(guard.acceptInSite("https://example.org/video","https://example.org/watch",false,true),"redirect after intentional selection");
+  check(!guard.acceptInSite("https://other.example/","https://example.org/watch",true,false),"host pin holds");
+  check(NavigationGuard.sameDestination("https://example.org/watch#one","https://example.org/watch#two"),"direct link fragment normalized");
+  check(!NavigationGuard.sameDestination("https://example.org/watch","https://example.org/ads"),"link destination not forged");
   System.out.println("PASS "+count+" checks");
  }
 }
