@@ -2,9 +2,7 @@
 const fs=require('node:fs'), http=require('node:http'), path=require('node:path'), cp=require('node:child_process'), os=require('node:os'), assert=require('node:assert/strict');
 const assets=path.join(__dirname,'../app/src/main/assets');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'internet-play-'));
-const file=path.join(assets,'playback-test.mp4'), fragment=path.join(dir,'fragment.mp4');
-const result=cp.spawnSync('ffmpeg',['-v','error','-i',file,'-an','-c','copy','-movflags','+frag_keyframe+empty_moov+default_base_moof','-y',fragment],{encoding:'utf8'});
-if(result.status!==0)throw Error(result.stderr||'ffmpeg failed');
+const file=path.join(assets,'playback-test.mp4'), fragment=path.join(__dirname,'fixtures/playback-fragment.mp4');
 const clip=fs.readFileSync(file),frag=fs.readFileSync(fragment);
 const css=fs.readFileSync(path.join(assets,'cosmetic.js'),'utf8');
 const guard=fs.readFileSync(path.join(assets,'protection.js'),'utf8');

@@ -450,7 +450,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("Testar vídeo local",(d,w)->openPlaybackTest()).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).setNegativeButton("Voltar",(d,w)->showProtection()).create();
         dlg.show();
         if(browsing&&web!=null){
-            web.evaluateJavascript("(function(){var a=document.querySelectorAll('video'),s=[];for(var i=0;i<Math.min(a.length,3);i++){var v=a[i];s.push('Vídeo '+(i+1)+': '+(v.paused?'pausado':'ativo')+', tempo '+v.currentTime.toFixed(1)+'s, readyState '+v.readyState+', erro '+(v.error?v.error.code:0));}return s.length?s.join(' | '):'Nenhum vídeo acessível neste quadro';})()",value->{
+            web.evaluateJavascript("(function(){var a=document.querySelectorAll('video'),s=[];for(var i=0;i<Math.min(a.length,3);i++){var v=a[i],ahead=0,q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;for(var j=0;j<v.buffered.length;j++){if(v.buffered.start(j)<=v.currentTime&&v.currentTime<=v.buffered.end(j))ahead=Math.max(0,v.buffered.end(j)-v.currentTime);}s.push('Vídeo '+(i+1)+': '+(v.paused?'pausado':'ativo')+', tempo '+v.currentTime.toFixed(1)+'s, buffer '+ahead.toFixed(1)+'s, estado '+v.readyState+'/'+v.networkState+', erro '+(v.error?v.error.code:0)+(q?', quadros perdidos '+q.droppedVideoFrames+'/'+q.totalVideoFrames:''));}return s.length?s.join(' | '):'Nenhum vídeo acessível neste quadro';})()",value->{
                 if(dlg.isShowing())dlg.setMessage(report+"\n\n"+(value==null?"Estado não disponível":value));
             });
         }
