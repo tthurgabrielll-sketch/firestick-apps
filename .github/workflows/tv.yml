@@ -1,0 +1,155 @@
+name: TV SeeYou — testar Android TV e gerar APK
+on:
+  push:
+    branches: [tv-seeyou-0.4.0-testes]
+    paths: ['TV-SeeYou/**','.github/workflows/tv.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publicar somente depois de todos os testes e conferência da assinatura
+        type: boolean
+        default: false
+      playback_and_voice_checked:
+        description: Confirma que a reprodução real e a voz foram verificadas no dispositivo/emulador
+        type: boolean
+        default: false
+  pull_request:
+    paths: ['TV-SeeYou/**','.github/workflows/tv.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - name: Run quick navigation regression tests
+        run: |
+          node --check TV-SeeYou/tv/assets/navigation.js
+          node TV-SeeYou/tests/navigation-mock.js
+      - name: Install Android TV emulator and build tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-30;android-tv;x86"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo no | avdmanager create avd -n seeyou_tv -k "system-images;android-30;android-tv;x86" --force
+      - name: Start emulator and exercise actual Android WebView using D-pad events
+        working-directory: TV-SeeYou
+        run: |
+          mkdir -p test-evidence
+          "$ANDROID_HOME/emulator/emulator" -avd seeyou_tv -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >test-evidence/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 3; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm size
+          adb shell pm list features >test-evidence/features.txt
+          grep -q android.software.leanback test-evidence/features.txt
+          gradle --no-daemon :tv:connectedDebugAndroidTest
+      - name: Collect evidence from Android independently of build status
+        if: always()
+        working-directory: TV-SeeYou
+        run: |
+          mkdir -p test-evidence
+          adb logcat -d >test-evidence/logcat.txt 2>&1 || true
+          adb exec-out screencap -p >test-evidence/last-screen.png || rm -f test-evidence/last-screen.png
+          adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-android-navigation-evidence
+          path: |
+            TV-SeeYou/test-evidence/
+            TV-SeeYou/tv/build/reports/androidTests/
+            TV-SeeYou/tv/build/outputs/androidTest-results/
+      - name: Compile update only after both emulator tests pass
+        working-directory: TV-SeeYou
+        run: gradle --no-daemon :tv:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-unsigned-for-signing
+          path: TV-SeeYou/tv/build/outputs/apk/release/tv-release-unsigned.apk
+          if-no-files-found: error
+  signed_candidate:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "build-tools;35.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tv-unsigned-for-signing
+          path: unsigned
+      - name: Sign with existing installation key and verify certificate
+        env:
+          FIRETV_KEYSTORE: ${{ runner.temp }}/tv-signing.jks
+          FIRETV_STOREPASS: ${{ secrets.FIRETV_STOREPASS }}
+          FIRETV_KEYPASS: ${{ secrets.FIRETV_KEYPASS }}
+          FIRETV_ALIAS: ${{ secrets.FIRETV_ALIAS }}
+          KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in KEY_B64 FIRETV_ALIAS FIRETV_STOREPASS FIRETV_KEYPASS; do
+            if [ -z "${!name}" ]; then echo "Missing signing configuration: $name" >&2; exit 1; fi
+          done
+          umask 077
+          printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
+          test -s "$FIRETV_KEYSTORE"
+          bash TV-SeeYou/tools/sign.sh unsigned/tv-release-unsigned.apk dist/TV-0.4.0.apk
+          gh release download firetv-v0.5.0 --pattern 'TV-0.3.0.apk' --dir old --repo "$GITHUB_REPOSITORY"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          cert() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:' | sort; }
+          old_cert="$(cert old/TV-0.3.0.apk)"
+          new_cert="$(cert dist/TV-0.4.0.apk)"
+          test -n "$old_cert" && test "$old_cert" = "$new_cert"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/TV-0.4.0.apk | grep "name='com.firetv.tv' versionCode='4' versionName='0.4.0'"
+          (cd dist; sha256sum TV-0.4.0.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-signed-candidate
+          path: dist/
+          if-no-files-found: error
+  release:
+    needs: signed_candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.playback_and_voice_checked && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tv-signed-candidate
+          path: dist
+      - name: Publish version with verified signing identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view tv-v0.4.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release já existe; não substituir seus arquivos." >&2
+            exit 1
+          fi
+          gh release create tv-v0.4.0 dist/TV-0.4.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TV SeeYou 0.4.0" --notes "Menu superior, navegação D-pad, retorno de foco/rolagem e controle Voltar. Testes Android TV e catálogo online aprovados no workflow; reprodução real e voz confirmadas pelo operador. Assinatura conferida com TV 0.3.0."
