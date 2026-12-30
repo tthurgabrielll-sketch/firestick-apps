@@ -40,6 +40,7 @@ jobs:
           node --check TV-SeeYou/tv/assets/compat.js
           node TV-SeeYou/tests/compat-mock.js
           node TV-SeeYou/tests/navigation-mock.js
+          FIRETV_PLAIN_MENU=1 node TV-SeeYou/tests/navigation-mock.js
       - name: Install Android TV emulator and build tools
         shell: bash
         run: |

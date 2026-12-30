@@ -61,7 +61,14 @@
     }
     let best=null, bestScore=-Infinity, move=false;
     // Use only existing navigation containers. A catalog row or category grid must not become a menu.
+    const navName=c=>/^(inicio|home|series|filmes|ao vivo|tv ao vivo|tv|canais|buscar|pesquisar|busca|favoritos|minha lista|animes|doramas|perfil|youtube|explorar|configuracoes|categorias)$/.test(label(c));
     const nodes=new Set(document.querySelectorAll('header,nav,footer,[role=navigation],[role=tablist],[class*="bottom-nav"],[class*="bottomNav"],[class*="tabbar"],[class*="menu-inferior"],[class*="bottom-0"],[class*="top-0"]'));
+    // Modern sites sometimes use plain divs instead of semantic nav elements.
+    // Walk only ancestors of named navigation controls, never arbitrary catalog cards.
+    const named=Array.from(document.querySelectorAll(SEL)).filter(c=>displayed(c)&&navName(c));
+    for(const c of named){
+      for(let p=c.parentElement,i=0;p&&p!==document.body&&p!==document.documentElement&&i<5;p=p.parentElement,i++)nodes.add(p);
+    }
     for(const n of Array.from(nodes)){
       for(let p=n.parentElement,i=0;p&&p!==document.body&&i<3;p=p.parentElement,i++)nodes.add(p);
     }
@@ -70,13 +77,22 @@
       const r=box(e),s=getComputedStyle(e),fixed=s.position==='fixed'||s.position==='sticky';
       const bottom=r.top>=innerHeight*.56&&r.bottom>=innerHeight*.76;
       const top=r.top<=innerHeight*.18&&r.bottom<=innerHeight*.43;
-      if(!fixed||(!top&&!bottom)||r.width<innerWidth*.38||r.height>innerHeight*.4)continue;
+      if((!top&&!bottom)||r.width<innerWidth*.38||r.height>innerHeight*.4)continue;
+      if(bottom&&!fixed)continue;
       const controls=Array.from(e.querySelectorAll(SEL)).filter(displayed);
       if(controls.length<2)continue;
       const semantic=e.matches('header,nav,footer,[role=navigation]')||!!e.querySelector('nav,[role=navigation]');
-      const navNames=controls.filter(c=>/^(inicio|home|series|filmes|ao vivo|buscar|pesquisar|favoritos|animes|doramas|perfil|youtube|explorar)$/.test(label(c))).length;
-      if(!semantic&&navNames<2)continue;
-      const score=(semantic?20:0)+navNames*5+Math.min(controls.length,20)+r.width/innerWidth*8+(bottom?3:0);
+      const namedControls=controls.filter(navName);
+      const navNames=new Set(namedControls.map(label)).size;
+      if(!semantic&&navNames<(fixed?2:3))continue;
+      if(!fixed&&navNames<3)continue;
+      // Require a compact horizontal group, not a broad container with category cards.
+      if(!semantic){
+        const centers=namedControls.map(c=>center(box(c)));
+        if(centers.length<2||Math.max(...centers.map(c=>c.y))-Math.min(...centers.map(c=>c.y))>Math.min(r.height*.8,innerHeight*.1))continue;
+        if(Math.max(...centers.map(c=>c.x))-Math.min(...centers.map(c=>c.x))<r.width*.2)continue;
+      }
+      const score=(semantic?20:0)+navNames*5+Math.min(controls.length,20)+r.width/innerWidth*8+(bottom?3:0)+(fixed?2:0);
       if(score>bestScore){best=e;bestScore=score;move=bottom}
     }
     if(best)setMenu(best,move);

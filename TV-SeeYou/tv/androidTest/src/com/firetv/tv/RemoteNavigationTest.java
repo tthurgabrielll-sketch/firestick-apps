@@ -54,7 +54,7 @@ public class RemoteNavigationTest {
             if("true".equals(value))return;
             SystemClock.sleep(150);
         }while(SystemClock.elapsedRealtime()<deadline);
-        String state=js(scenario,"JSON.stringify({origin:location.origin,path:location.pathname,title:document.title,ready:document.readyState,remote:!!window.__tvRemote,menu:!!document.querySelector('[data-firetv-menu]'),links:document.querySelectorAll('a,button,[role=button]').length,navs:document.querySelectorAll('nav,[role=navigation]').length,bodyLength:(document.body&&document.body.innerText||'').length})");
+        String state=js(scenario,"JSON.stringify({origin:location.origin,path:location.pathname,title:document.title,ready:document.readyState,remote:!!window.__tvRemote,menu:!!document.querySelector('[data-firetv-menu]'),links:document.querySelectorAll('a,button,[role=button]').length,navs:document.querySelectorAll('nav,[role=navigation]').length,bodyLength:(document.body&&document.body.innerText||'').length,screenText:(document.body&&document.body.innerText||'').slice(0,400),width:innerWidth,height:innerHeight,controls:Array.from(document.querySelectorAll('a,button,[role=button]')).slice(0,20).map(e=>({label:(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||'').slice(0,40),tag:e.tagName,parent:(e.parentElement&&e.parentElement.tagName)||'',x:Math.round(e.getBoundingClientRect().x),y:Math.round(e.getBoundingClientRect().y),w:Math.round(e.getBoundingClientRect().width),h:Math.round(e.getBoundingClientRect().height)}))})");
         fail("Timed out: "+script+" last result="+value+" WebView state="+state);
     }
     private void key(int key) {

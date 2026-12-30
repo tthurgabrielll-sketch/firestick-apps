@@ -39,7 +39,7 @@ let html=new El('html','html',[0,0,1000,600],null),body=new El('body','body',[0,
 let content=new El('catalog','div',[0,80,1000,490],body,{overflowY:'auto'});content.scrollHeight=900;
 let input=new In('search','input',[20,90,200,50],content);input.setAttribute('placeholder','Buscar canal');input.setAttribute('type','search');
 let c0=new El('c0','button',[20,160,200,55],content),c1=new El('c1','button',[20,240,200,55],content),c2=new El('c2','button',[20,320,200,55],content);
-let nav=new El('bottomNav','nav',[0,530,1000,70],body,{position:'fixed'});
+let nav=new El('bottomNav',process.env.FIRETV_PLAIN_MENU?'div':'nav',[0,530,1000,70],body,{position:'fixed'});
 let b0=new El('b0','button',[0,530,330,70],nav,{},'Início'),b1=new El('b1','button',[330,530,330,70],nav,{},'Ao vivo'),b2=new El('b2','button',[660,530,330,70],nav,{},'Buscar');
 let back=new El('back','button',[810,520,120,50],content,{},'Voltar');
 document={body,documentElement:html,scrollingElement:html,activeElement:body,listeners:{},
