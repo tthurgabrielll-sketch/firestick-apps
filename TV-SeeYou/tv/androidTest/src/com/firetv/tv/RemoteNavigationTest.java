@@ -54,7 +54,8 @@ public class RemoteNavigationTest {
             if("true".equals(value))return;
             SystemClock.sleep(150);
         }while(SystemClock.elapsedRealtime()<deadline);
-        fail("Timed out: "+script+" last result="+value);
+        String state=js(scenario,"JSON.stringify({origin:location.origin,path:location.pathname,title:document.title,ready:document.readyState,remote:!!window.__tvRemote,menu:!!document.querySelector('[data-firetv-menu]'),links:document.querySelectorAll('a,button,[role=button]').length,navs:document.querySelectorAll('nav,[role=navigation]').length,bodyLength:(document.body&&document.body.innerText||'').length})");
+        fail("Timed out: "+script+" last result="+value+" WebView state="+state);
     }
     private void key(int key) {
         instrumentation.sendKeyDownUpSync(key);
