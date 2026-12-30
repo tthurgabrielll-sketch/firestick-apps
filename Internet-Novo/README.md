@@ -1,0 +1,42 @@
+# Internet — Fire TV (novo aplicativo independente)
+
+Navegador Fire TV nativo com oito atalhos de início informados pelo usuário, incluindo Google e YouTube; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
+
+## Controle remoto
+- Direcionais e OK: grid de início, cursor no navegador, clique e rolagem nas bordas da tela.
+- Menu (☰): foco da barra superior; pressionar novamente com foco na barra oculta os controles.
+- Voltar: sair do vídeo em tela cheia, voltar ao histórico, depois à página de início, e sair do app somente na página de início.
+- Proteção: contadores locais, estado da injeção antecipada e limpeza de cache.
+- Endereço/pesquisa: URL HTTPS ou pesquisa Google. Teclado do sistema. Sem barra inferior.
+
+## Proteção
+- Filtragem nativa de requisições (antes do download) baseada em domínios, caminhos publicitários e sinais explícitos de mídia de anúncios; recursos legítimos na CDN compartilhada são preservados.
+- WebView document-start quando suportado; fallback no WebView antigo. Bloqueio de pop-ups, aplicativos externos, esquemas perigosos, cookies de terceiros, conteúdo misto e SSL inválido. Filtro de Service Worker em API 24+.
+- Redirecionamentos automáticos para outros domínios são bloqueados; navegação externa por clique requer confirmação. Essa política pode exigir abrir manualmente alguns endereços legítimos. Ações iniciadas pela própria página no mesmo domínio podem não ser distinguíveis de navegação normal.
+- YouTube: bloqueio de endpoints reconhecidos e remoção de campos explícitos de publicidade e renderizadores da resposta do player antes do consumo. Sem acelerar, mutar ou clicar em “pular anúncio”. Não manipula a taxa de reprodução.
+- Não é possível garantir ausência integral de anúncios, carregamento imediato, compatibilidade de todos os players ou que URLs informadas continuem acessíveis. WebView antigo e anúncios servidos no mesmo fluxo de vídeo podem limitar o filtro. O YouTube muda sem aviso. Não há autenticação Google garantida em WebView. Alguns sites podem recusar navegador embutido, cookies de terceiros ou proteção rigorosa.
+- Não envia estatísticas ou histórico a nenhum servidor do aplicativo. Não instala certificado, VPN, DNS ou interceptação TLS.
+- Cache aparado quando ultrapassa 150 MB com navegador na página inicial; cookies/favoritos não são apagados na limpeza de cache.
+
+## Build
+JDK 17, SDK 35, Gradle 8.9 e Android Gradle Plugin 8.7.3. Android 5.1/API 22+; código Java, sem bibliotecas nativas (ARM 32/64).
+Executar `gradle :app:assembleRelease` a partir desta pasta. Workflow separado compila, testa as regras e valida a assinatura do APK, publicando um candidato para instalação no Fire TV. O candidato usa uma chave temporária; a próxima compilação poderá exigir desinstalação em vez de atualização. Não publique chaves privadas.
+
+## Testes
+```sh
+javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/Protection.java tests/ProtectionTest.java
+java -cp /tmp/internet-tests br.com.internet.novo.ProtectionTest
+node tests/protection.test.cjs
+```
+A compilação e os testes unitários não comprovam bloqueio em tempo real em todos os sites. Validação física Fire TV, navegação D-pad, tela cheia, player e velocidade continuam sendo necessárias.
+
+## Inspeção de páginas iniciais — 30/12/2026
+Inspeção passiva das seis páginas iniciais, sem iniciar streams, sem clicar em anúncios e sem testar reprodução:
+- FuteMAX: Google Tag Manager e Cloudflare Insights (rastreamento), sem slots de publicidade visíveis no DOM da página inicial.
+- Multicanais .im: redirecionou para multicanaishd.ad; aceitamos exclusivamente essa transição de domínio observada. Foi identificado `.mc-bonus-banner`.
+- Multicanais HD .download: dois elementos `.mc-unitv-banner`.
+- Pobreflix TV: scripts t.dtscout.com, whos.amung.us, waust.at, cdn77.srv224.com e Cloudflare Insights.
+- Filme Favoritos: scripts externos cobjgfhzex.com, rrjriecnmtsf.com, distribuição CloudFront específica d2klx87bgzngce.cloudfront.net, intelligenceadx.com, tagivi.com, mamshirt.com, createlouisville.org e Histats.
+- Pobreflix MBA: scripts dtscout, dtscdn, contadores de terceiros, Tynt, Crowd Control, mrktmtrcs, waust.at, cdn77.srv224.com e Cloudflare Insights.
+
+Os domínios observados foram adicionados ao filtro preventivo de terceiros; a identificação de scripts externos não prova que todos sejam maliciosos ou publicitários. O filtro não bloqueia serviços inteiros de CDN compartilhados. A eficácia no aparelho físico ainda precisa de validação. Novos domínios poderão aparecer.

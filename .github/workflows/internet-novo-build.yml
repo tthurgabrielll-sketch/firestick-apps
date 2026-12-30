@@ -1,0 +1,71 @@
+name: Internet Novo 1.0 — build e APK
+on:
+  push:
+    branches: [internet-novo-v1]
+    paths: ['Internet-Novo/**', '.github/workflows/internet-novo-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Unit tests
+        working-directory: Internet-Novo
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/internet-tests
+          javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/Protection.java tests/ProtectionTest.java
+          java -cp /tmp/internet-tests br.com.internet.novo.ProtectionTest
+          node tests/protection.test.cjs
+      - name: Compile Android APK
+        working-directory: Internet-Novo
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Sign and verify independent test APK
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          export STOREPASS="$(openssl rand -hex 32)"
+          export KEYPASS="$STOREPASS"
+          keytool -genkeypair -storetype PKCS12 -keystore "$work/internet.p12" -storepass:env STOREPASS -keypass:env KEYPASS -alias internet-new-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Internet Novo Fire TV test"
+          mkdir -p dist
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f -p 4 Internet-Novo/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
+          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.0.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.0.0.apk
+          "$bt/aapt2" dump badging dist/Internet-Novo-1.0.0.apk | grep "name='br.com.internet.novo' versionCode='1' versionName='1.0.0'"
+          rm -f dist/*.idsig
+          (cd dist && sha256sum Internet-Novo-1.0.0.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internet-novo-apk
+          path: dist/*
+      - name: Publish test APK on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view internet-novo-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; existing APK will not be overwritten."
+            exit 1
+          fi
+          gh release create internet-novo-v1.0.0 dist/Internet-Novo-1.0.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.0.0 — Fire TV" --prerelease --notes "Novo aplicativo independente. Oito atalhos, relógio, ícone preto e proteção de rede. Candidato assinado com chave temporária; futura atualização poderá exigir reinstalação. Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."
