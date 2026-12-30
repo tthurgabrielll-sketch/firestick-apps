@@ -57,7 +57,9 @@ public final class MainActivity extends Activity {
     private CursorLayer cursor;
     private View firstCard, homeButton, webProtection, browserSearch, browserRefresh, browserFullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
-    private String lastAllowed="", expected="", guardJs="", cosmeticJs="", fullscreenJs="";
+    private volatile String lastAllowed="";
+    private String expected="", guardJs="", cosmeticJs="", fullscreenJs="";
+    private RemoteFilterStore remoteFilters;
     private long lastOkAt=-1L;
     private float lastOkX,lastOkY;
     private String lastOkPage="";
@@ -71,6 +73,7 @@ public final class MainActivity extends Activity {
     private final Runnable cacheTask=new Runnable(){public void run(){
         if(destroyed)return;
         requestStorageScan();
+        if(remoteFilters!=null)remoteFilters.refresh(false);
         handler.postDelayed(this,30000L);
     }};
     @Override public void onCreate(Bundle state) {
@@ -78,6 +81,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
         root=new FrameLayout(this); root.setBackgroundColor(BG); setContentView(root);
+        remoteFilters=new RemoteFilterStore(getApplicationContext());
         guardJs=readAsset("protection.js");cosmeticJs=readAsset("cosmetic.js");fullscreenJs=readAsset("player-fullscreen.js");
         buildHome(); buildBrowser(); showHome(false);
     }
@@ -268,13 +272,13 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=24) installServiceWorkerGuard();
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
-                return intercept(r.getUrl().toString());
+                return intercept(r.getUrl().toString(),!r.isForMainFrame());
             }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,String url){return intercept(url);}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,String url){return intercept(url,true);}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){
                 String url=req.getUrl().toString();
                 if(!req.isForMainFrame()) {
-                    if(!Protection.isHttps(url) || Protection.blockResource(url)){blockedNav.incrementAndGet();return true;}return false;
+                    if(!Protection.isHttps(url) || Protection.blockResource(url) || communityBlocked(url)){blockedNav.incrementAndGet();return true;}return false;
                 }
                 return decideNavigation(url,req.hasGesture());
             }
@@ -282,6 +286,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap favicon){
                 if(!browsing || "about:blank".equals(url))return;
                 if(!Protection.isHttps(url)||Protection.blockResource(url)||
+                   (!expected.equals(url)&&communityBlocked(url))||
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
@@ -336,11 +341,15 @@ public final class MainActivity extends Activity {
             ServiceWorkerController c=ServiceWorkerController.getInstance();
             c.getServiceWorkerWebSettings().setAllowContentAccess(false);
             c.getServiceWorkerWebSettings().setAllowFileAccess(false);
-            c.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return intercept(request.getUrl().toString());}});
+            c.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return intercept(request.getUrl().toString(),!request.isForMainFrame());}});
         }catch(RuntimeException ignored){}
     }
-    private WebResourceResponse intercept(String url){
-        if(!Protection.blockResource(url))return null;
+    private boolean communityBlocked(String url){
+        // Community lists supplement the local filters on external domains, without a system-wide DNS or proxy.
+        return remoteFilters!=null&&!Protection.sameSite(lastAllowed,url)&&remoteFilters.blocks(url);
+    }
+    private WebResourceResponse intercept(String url,boolean subresource){
+        if(!Protection.blockResource(url)&&!(subresource&&communityBlocked(url)))return null;
         blockedRequests.incrementAndGet();
         return new WebResourceResponse("text/plain","UTF-8",204,"No Content",
             Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
@@ -348,6 +357,7 @@ public final class MainActivity extends Activity {
     private boolean decideNavigation(String url,boolean gesture){
         if(!browsing)return true;
         Protection.Navigation d=Protection.navigate(lastAllowed,url,gesture,expected.equals(url));
+        if(!expected.equals(url)&&communityBlocked(url))d=Protection.Navigation.BLOCK;
         if(d==Protection.Navigation.ALLOW){expected=url;return false;}
         if(d==Protection.Navigation.CONFIRM&&!confirmPending){
             confirmPending=true;
@@ -390,9 +400,9 @@ public final class MainActivity extends Activity {
         String detail="Requisições bloqueadas: "+blockedRequests.get()+"\nRedirecionamentos bloqueados: "+blockedNav.get()+
             "\nPop-ups bloqueados: "+blockedPopups.get()+"\n\nFiltro de rede ativo • HTTPS • Cookies de terceiros bloqueados.\n"+
             (documentStart&&cosmeticDocumentStart?"Proteção de scripts antes do carregamento, inclusive em frames.":"Proteção de scripts em modo compatível; o filtro de rede continua ativo.")+
-            "\n\nPublicidade de apostas e promoções bloqueadas. Não escaneie QR codes desconhecidos; verificações legítimas são preservadas. Anúncios integrados ao vídeo podem escapar do filtro.\n\n"+storageDetail();
+            "\n\nPublicidade de apostas e promoções bloqueadas. Não escaneie QR codes desconhecidos; verificações legítimas são preservadas. Anúncios integrados ao vídeo podem escapar do filtro.\n\n"+(remoteFilters==null?"":remoteFilters.status()+"\n\n")+storageDetail();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Proteção ativa").setMessage(detail)
-            .setPositiveButton("Fechar",(d,w)->{}).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).create();
+            .setPositiveButton("Fechar",(d,w)->{}).setNegativeButton("Atualizar filtros",(d,w)->{if(remoteFilters!=null)notice(remoteFilters.refresh(true)?"Atualizando listas em segundo plano":"Atualização em andamento ou recente");}).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).create();
         dialog.show();
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
@@ -534,5 +544,5 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){handler.removeCallbacks(cacheTask);super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();CookieManager.getInstance().flush();}
     @Override protected void onResume(){super.onResume();if(web!=null&&browsing)web.onResume();immersive();requestStorageScan();}
-    @Override protected void onDestroy(){destroyed=true;storageWorker.shutdownNow();handler.removeCallbacksAndMessages(null);exitVideo();if(web!=null){web.stopLoading();webFrame.removeView(web);web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(remoteFilters!=null)remoteFilters.close();storageWorker.shutdownNow();handler.removeCallbacksAndMessages(null);exitVideo();if(web!=null){web.stopLoading();webFrame.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }

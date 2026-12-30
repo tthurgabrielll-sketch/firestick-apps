@@ -44,10 +44,23 @@ public final class Protection {
         catch (Exception e) { return false; }
     }
     public static boolean isYoutube(String h) { return domain(h,"youtube.com") || domain(h,"youtube-nocookie.com"); }
+    /** Brand-label match, not a substring match in arbitrary editorial URLs. */
+    static boolean isChillbetHost(String host) {
+        if(host==null)return false;
+        for(String label:host.toLowerCase(Locale.ROOT).replaceFirst("\\.$","").split("\\."))
+            if(label.matches("(?:chill-?bet(?:[0-9]+|-(?:br|promo|ads|affiliate|affiliates|bonus|casino|oficial)|affiliates|partners)?|(?:ads|promo|affiliate|afiliados)-chill-?bet)"))return true;
+        return false;
+    }
+    /** Explicitly branded advertising assets, not news articles or ordinary video URLs. */
+    static boolean isChillbetCreative(String path) {
+        return path.matches(".*(?:/|^)(?:[^/]*[-_])?chill[-_]?bet(?:[-_](?:ad|ads|banner|bonus|promo|popup|qr|qrcode|affiliate|creative)(?:[-_][a-z0-9]+)*)?\\.(?:js|png|jpe?g|webp|gif|svg|html|mp4)$")
+            || path.matches(".*(?:/|^)(?:ads|advertising|creatives|banners|popups|affiliates)/chill[-_]?bet(?:/.*|$)");
+    }
     /** Explicit gambling destinations: domain labels and gaming-specific TLDs, never arbitrary "bet" substrings. */
     public static boolean isGamblingHost(String host) {
         if(host==null)return false;
         String h=host.toLowerCase(Locale.ROOT).replaceFirst("\\.$","");
+        if(isChillbetHost(h))return true;
         if(h.matches(".*(?:^|\\.)(?:bet|casino)(?:\\.br)?$"))return true;
         for(String label:h.split("\\.")){
             if(label.matches("(?:bet|bets|betting|sportsbet|sportsbook|casino|casinos|cassino|cassinos|aposta|apostas|igaming|bet[0-9]+|[0-9]+x?bet|betano|betnacional|sportingbet|superbet|pixbet|betfair|betsson|betway|kto|esportivabet|novibet|brabet|betfast|betesporte)"))return true;
@@ -64,6 +77,7 @@ public final class Protection {
         try {
             URI u=URI.create(url);
             String p=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
+            if(isChillbetCreative(p))return true;
             String q=u.getRawQuery()==null?"":u.getRawQuery().toLowerCase(Locale.ROOT);
             if (isYoutube(h) || domain(h,"google.com") || domain(h,"google.com.br")) {
                 if (p.startsWith("/pagead/") || p.startsWith("/api/stats/ads") ||

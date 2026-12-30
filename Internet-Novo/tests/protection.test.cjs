@@ -20,6 +20,10 @@ const guard=fs.readFileSync(path.join(__dirname,'../app/src/main/assets/protecti
   check(ad.status===204 && calls.length===0,'ad fetch never reaches network');
   const observed=await vm.runInContext('fetch("https://cdn77.srv224.com/ee314b03.js")',context);
   check(observed.status===204 && calls.length===0,'observed third-party script fetch blocked');
+  const chill=await vm.runInContext('fetch("https://chillbet.example.test/banner")',context);
+  check(chill.status===204 && calls.length===0,'Chillbet fetch blocked before network');
+  const branded=await vm.runInContext('fetch("https://cdn.example.test/assets/chillbet-banner.webp")',context);
+  check(branded.status===204 && calls.length===0,'branded asset blocked before network');
   const telemetry=await vm.runInContext('fetch("https://www.youtube.com/api/stats/ads")',context);
   check(telemetry.status===204 && calls.length===0,'ad stats never reaches network');
   const response=await vm.runInContext('fetch("https://www.youtube.com/youtubei/v1/player")',context);

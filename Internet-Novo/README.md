@@ -1,6 +1,6 @@
 # Internet — Fire TV (novo aplicativo independente)
 
-Navegador Fire TV nativo v1.2.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
+Navegador Fire TV nativo v1.3.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
 
 ## Controle remoto
 - Direcionais e OK: grid de início, cursor no navegador, clique e rolagem nas bordas da tela.
@@ -18,6 +18,12 @@ Navegador Fire TV nativo v1.2.0 com sete cartões de sites e uma lupa que abre a
 - YouTube: bloqueio de endpoints reconhecidos e remoção de campos explícitos de publicidade e renderizadores da resposta do player antes do consumo. Sem acelerar, mutar ou clicar em “pular anúncio”. Não manipula a taxa de reprodução.
 - Não é possível garantir ausência integral de anúncios, carregamento imediato, compatibilidade de todos os players ou que URLs informadas continuem acessíveis. WebView antigo e anúncios servidos no mesmo fluxo de vídeo podem limitar o filtro. O YouTube muda sem aviso. Não há autenticação Google garantida em WebView. Alguns sites podem recusar navegador embutido, cookies de terceiros ou proteção rigorosa.
 - Não envia estatísticas ou histórico a nenhum servidor do aplicativo. Não instala certificado, VPN, DNS ou interceptação TLS.
+## Atualizações comunitárias de bloqueio
+- HaGeZi Multi NORMAL e Pop-Up Ads, fontes públicas mantidas pelo projeto: https://github.com/hagezi/dns-blocklists . O navegador baixa somente os arquivos de domínios, por HTTPS, na abertura e a cada 12 horas enquanto está em uso; se uma atualização falhar, tenta novamente após uma hora e preserva a última lista válida. O escudo mostra data, quantidade efetivamente armazenada e estado, e oferece atualização manual.
+- As regras são interpretadas localmente, sem enviar destinos visitados ao fornecedor e sem instalar DNS, VPN ou certificado. São dados, nunca JavaScript executável. Para reduzir impacto de armazenamento e memória, uso de índice ordenado de hashes de 64 bits com limite de 400 mil entradas (~3,2 MB no disco; atualização atômica pode usar outro arquivo temporário desse tamanho). A primeira atualização pode levar alguns segundos; filtros locais funcionam sem conexão ao servidor.
+- Regras comunitárias valem para domínios externos à página atual, preservando a navegação que o usuário escolheu e os recursos essenciais de login, vídeo e verificações; filtros publicitários locais ainda valem. Podem ocorrer falsos positivos ou anúncios não listados. Regras de rede não eliminam todo anúncio embutido no mesmo fluxo de mídia.
+- Regra específica Chillbet por identidade de domínio e nomes de material publicitário; assinatura relatada do QR (frase de robô, QR, selo 18+) nos portais indicados. Não escaneia nem resolve verificações reais; fora desse contexto, QR ambíguo recebe apenas aviso. O conteúdo dos anúncios e o comportamento físico ainda precisam de teste no aparelho.
+
 ## Armazenamento: orçamento de 70 MB
 - Verificação a cada 30 segundos enquanto o app está visível, em thread de trabalho. Em API 26+, StorageStatsManager mede somente o próprio pacote (APK e dados, incluindo cache; não somamos cache duas vezes). Em versões anteriores ou em caso de erro, usamos estimativa de APK e diretórios privados/específicos do app. Exibição disponível no escudo de proteção.
 - Ao atingir 70 MiB (70 × 1024² bytes), entra em modo de economia de cache e solicita limpeza. Restaura o modo normal ao baixar para 56 MiB, evitando oscilação.

@@ -11,6 +11,7 @@
     if(/(^|\.)(bet|casino)(\.br)?$/.test(h))return true;
     var labels=h.split('.');
     for(var i=0;i<labels.length;i++){
+      if(/^(?:chill-?bet(?:[0-9]+|-(?:br|promo|ads|affiliate|affiliates|bonus|casino|oficial)|affiliates|partners)?|(?:ads|promo|affiliate|afiliados)-chill-?bet)$/.test(labels[i]))return true;
       if(/^(?:bet|bets|betting|sportsbet|sportsbook|casino|casinos|cassino|cassinos|aposta|apostas|igaming|bet[0-9]+|[0-9]+x?bet|betano|betnacional|sportingbet|superbet|pixbet|betfair|betsson|betway|kto|esportivabet|novibet|brabet|betfast|betesporte)$/.test(labels[i]))return true;
     }
     return false;
@@ -21,7 +22,25 @@
       if(doc){var a=doc.createElement('a');a.href=url;return a.hostname.toLowerCase();}
     }catch(e){}return '';
   }
-  function isPromoLink(href,doc){return gamblingHost(hostOf(href,doc));}
+  function isPromoLink(href,doc){
+    if(!href)return false;
+    if(gamblingHost(hostOf(href,doc)))return true;
+    try{
+      var p=new URL(String(href),doc&&doc.location?doc.location.href:'https://example.test/').pathname.toLowerCase();
+      return /(?:^|\/)(?:[^/]*[-_])?chill[-_]?bet(?:[-_](?:ad|ads|banner|bonus|promo|popup|qr|qrcode|affiliate|creative)(?:[-_][a-z0-9]+)*)?\.(?:js|png|jpe?g|webp|gif|svg|html|mp4)$/.test(p)
+        || /(?:^|\/)(?:ads|advertising|creatives|banners|popups|affiliates)\/chill[-_]?bet(?:\/|$)/.test(p);
+    }catch(e){return false;}
+  }
+  function chillbetText(text){return /\bchill[\s_-]*bet\b/.test(normalized(text));}
+  function portalHost(h){return /(^|\.)(multicanais\.im|multicanaishd\.ad|multicanaishd\.download|futemax\.healthcare|pobreflixtv\.services|filmefavoritos\.com|pobreflix\.mba)$/.test(normalized(h));}
+  function portalContext(doc){
+    try{
+      if(portalHost(doc.location.hostname)||portalHost(hostOf(doc.referrer,doc)))return true;
+      var origins=doc.location.ancestorOrigins;
+      for(var i=0;origins&&i<origins.length&&i<8;i++)if(portalHost(hostOf(origins[i],doc)))return true;
+    }catch(e){}
+    return false;
+  }
   function containsPromo(text){
     var t=normalized(text);
     return /\bganhe\b.{0,55}(?:r\$\s*[0-9]+|bonus)/.test(t)&&/\bbonus\b|telegram|apost[ae]/.test(t)
@@ -34,24 +53,28 @@
   function classify(data){
     if(data.trustedChallenge)return 'allow';
     if(data.knownPromo||data.gamblingLink)return 'hide';
+    if(chillbetText(data.text)&&(data.overlay||data.adEvidence||data.hasPromoLink))return 'hide';
     if(containsPromo(data.text)&&(data.isLink||data.overlay||data.adEvidence||data.telegramLink))return 'hide';
     if(gamblingText(data.text)&&(data.isLink||data.overlay||data.adEvidence)&&data.hasPromoLink)return 'hide';
     var t=normalized(data.text);
     var robot=/confirm\s+(?:you(?:'|’)re|you are)\s+not\s+a\s+robot|prove\s+(?:you(?:'|’)re|you are)\s+human|confirme que voce nao e (?:um )?robo/.test(t);
     if(robot&&data.qr&&data.age){
       // A QR with age badge is suspicious, but text/appearance alone is not proof of an advertisement.
-      if(data.adEvidence||data.hasPromoLink||containsPromo(data.text))return 'hide';
+      if(data.adEvidence||data.hasPromoLink||containsPromo(data.text)||chillbetText(data.text))return 'hide';
+      // User-reported advertising signature: exact phrase + QR + age badge on these portals.
+      // Never match an ordinary challenge, or apply this portal-specific rule globally.
+      if(data.portalContext&&/confirm\s+(?:you(?:'|’)re|you are)\s+not\s+a\s+robot/.test(t))return 'hide';
       return 'warn';
     }
     return 'allow';
   }
   if(typeof document==='undefined'){
-    if(typeof module!=='undefined'&&module.exports)module.exports={classify:classify,gamblingHost:gamblingHost,containsPromo:containsPromo};
+    if(typeof module!=='undefined'&&module.exports)module.exports={classify:classify,gamblingHost:gamblingHost,containsPromo:containsPromo,isPromoLink:isPromoLink,portalHost:portalHost};
     return;
   }
-  var KNOWN='.mc-bonus-banner,.mc-unitv-banner,[class*="mc-bonus"],[id*="mc-bonus"],[class*="bonus-banner"],[id*="bonus-banner"],[class*="telegram-bonus"],[id*="telegram-bonus"],[class*="casino-ad"],[class*="betting-ad"],.ad-container,.ad-banner,.ad-overlay,.popup-ad,.popunder,.advertisement,.advertising-banner,[data-ad-slot],ins.adsbygoogle';
+  var KNOWN='[class*="chillbet-banner"],[id*="chillbet-banner"],[class*="chillbet-ad"],[id*="chillbet-ad"],[class*="chillbet-popup"],[id*="chillbet-popup"],.mc-bonus-banner,.mc-unitv-banner,[class*="mc-bonus"],[id*="mc-bonus"],[class*="bonus-banner"],[id*="bonus-banner"],[class*="telegram-bonus"],[id*="telegram-bonus"],[class*="casino-ad"],[class*="betting-ad"],.ad-container,.ad-banner,.ad-overlay,.popup-ad,.popunder,.advertisement,.advertising-banner,[data-ad-slot],ins.adsbygoogle';
   var CHALLENGE='.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey],iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha.net"],iframe[src*="google.com/recaptcha"],iframe[src*="arkoselabs.com"],iframe[src*="captcha-delivery.com"]';
-  var CANDIDATES=KNOWN+',iframe[src],[role="dialog"],dialog,[class*="overlay"],[id*="overlay"],[class*="popup"],[id*="popup"],[class*="bonus"],[id*="bonus"],[class*="promo"],[id*="promo"],[class*="advert"],[id*="advert"],[class*="banner"],[id*="banner"],[class*="captcha"],[id*="captcha"],[class*="qr"],[id*="qr"],[class*="telegram"],[id*="telegram"],img[alt*="QR"],img[alt*="qr"],canvas';
+  var CANDIDATES=KNOWN+',img[src*="chillbet"],a[href*="chillbet"],[class*="chillbet"],[id*="chillbet"],iframe[src],[role="dialog"],dialog,[class*="overlay"],[id*="overlay"],[class*="popup"],[id*="popup"],[class*="bonus"],[id*="bonus"],[class*="promo"],[id*="promo"],[class*="advert"],[id*="advert"],[class*="banner"],[id*="banner"],[class*="captcha"],[id*="captcha"],[class*="qr"],[id*="qr"],[class*="telegram"],[id*="telegram"],img[alt*="QR"],img[alt*="qr"],canvas';
   function safeQuery(root,selector){try{return root.querySelector(selector);}catch(e){return null;}}
   function safeMatch(el,selector){try{var f=el.matches||el.webkitMatchesSelector;return !!(f&&f.call(el,selector));}catch(e){return false;}}
   function safeAttr(el,name){try{return el.getAttribute(name)||'';}catch(e){return '';}}
@@ -91,7 +114,7 @@
     return {text:t,knownPromo:safeMatch(el,KNOWN),gamblingLink:!!(ownUrl&&isPromoLink(ownUrl,doc)),
       isLink:tag==='a'||tag==='iframe',overlay:overlay,hasPromoLink:!!promoLink,telegramLink:!!telegramLink,
       adEvidence:/(?:^|[\s_-])(?:ad|ads|advert|advertisement|popunder|adslot|sponsored|publicidade)(?:[\s_-]|$)/.test(mark)||safeAttr(el,'data-ad-slot')!=='',
-      qr:qr,age:age,trustedChallenge:hasKnownChallenge(doc,el)};
+      qr:qr,age:age,portalContext:portalContext(doc),trustedChallenge:hasKnownChallenge(doc,el)};
   }
   function install(doc){
     if(!doc||!doc.documentElement)return;
@@ -156,7 +179,11 @@
       var images=[];try{images=doc.querySelectorAll('img');}catch(e){}
       for(var q=Math.max(0,images.length-45);q<images.length;q++){
         var parent=images[q].parentElement;
-        if(parent&&/robot|robo|captcha/i.test(String(parent.textContent||'')))inspect(images[q]);
+        for(var depth=0;parent&&parent!==doc.body&&parent!==root&&depth<3;depth++,parent=parent.parentElement){
+          var nearby=String(parent.textContent||'');
+          if(nearby.length>900)break;
+          if(/robot|robo|captcha/i.test(nearby)){inspect(images[q]);break;}
+        }
       }
       var frames=[];try{frames=doc.querySelectorAll('iframe');}catch(e){}
       for(var j=0;j<Math.min(frames.length,30);j++){
@@ -174,7 +201,7 @@
         if(safeAttr(el,'data-internet-blocked')==='1'){
           event.preventDefault();event.stopImmediatePropagation();return;
         }
-        if((safeMatch(el,KNOWN)||String(el.tagName||'').toLowerCase()==='a'||containsPromo(el.textContent))&&
+        if((safeMatch(el,KNOWN)||String(el.tagName||'').toLowerCase()==='a'||containsPromo(el.textContent)||chillbetText(el.textContent))&&
            !safeQuery(el,'video,audio')&&classify(dataFor(doc,el))==='hide'){
           hide(el);event.preventDefault();event.stopImmediatePropagation();return;
         }

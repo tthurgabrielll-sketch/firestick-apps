@@ -1,4 +1,4 @@
-name: Internet Novo 1.2 — build e APK
+name: Internet Novo 1.3 — build e APK
 on:
   push:
     branches: [internet-novo-v1]
@@ -41,6 +41,21 @@ jobs:
           node tests/CosmeticRulesTest.cjs
           javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/RemoteGesture.java tests/RemoteGestureTest.java
           java -cp /tmp/internet-tests br.com.internet.novo.RemoteGestureTest
+          javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/RemoteRuleSet.java tests/RemoteRuleSetTest.java
+          java -cp /tmp/internet-tests br.com.internet.novo.RemoteRuleSetTest
+      - name: Check current community list format
+        working-directory: Internet-Novo
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          base="https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard"
+          if curl --proto '=https' --fail --silent --show-error --max-time 90 --max-filesize 16777216 "$base/multi-onlydomains.txt" -o "$tmp/multi.txt" &&
+             curl --proto '=https' --fail --silent --show-error --max-time 90 --max-filesize 16777216 "$base/popupads-onlydomains.txt" -o "$tmp/popups.txt"; then
+            java -cp /tmp/internet-tests br.com.internet.novo.RemoteRuleSetTest "$tmp/multi.txt" "$tmp/popups.txt"
+          else
+            echo "::warning::Community server unavailable; fixture tests passed and runtime retains old rules."
+          fi
       - name: Actual Chromium DOM fixture
         working-directory: Internet-Novo
         run: |
@@ -65,11 +80,11 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -p 4 Internet-Novo/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.2.0.apk "$work/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.2.0.apk
-          "$bt/aapt2" dump badging dist/Internet-Novo-1.2.0.apk | grep "name='br.com.internet.novo' versionCode='3' versionName='1.2.0'"
+          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.3.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.3.0.apk
+          "$bt/aapt2" dump badging dist/Internet-Novo-1.3.0.apk | grep "name='br.com.internet.novo' versionCode='4' versionName='1.3.0'"
           rm -f dist/*.idsig
-          (cd dist && sha256sum Internet-Novo-1.2.0.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum Internet-Novo-1.3.0.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: internet-novo-apk
@@ -79,8 +94,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view internet-novo-v1.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view internet-novo-v1.3.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; existing APK will not be overwritten."
             exit 1
           fi
-          gh release create internet-novo-v1.2.0 dist/Internet-Novo-1.2.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.2.0 — Fire TV" --prerelease --notes "Proteção reforçada contra banners de bônus, apostas, scripts externos e promoções dinâmicas. QR code ambíguo recebe aviso e verificações legítimas são preservadas; filtro de anúncios não garante todo player. Dois toques no OK sobre player tentam tela cheia padrão, com fallback sem barra superior. Interface e limite de cache preservados. Assinatura temporária diferente da versão anterior; desinstalação pode ser necessária (os dados locais poderão ser perdidos). Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."
+          gh release create internet-novo-v1.3.0 dist/Internet-Novo-1.3.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.3.0 — Fire TV" --prerelease --notes "Chillbet e assinatura do QR publicitário relatado bloqueados; verificações legítimas preservadas. Listas comunitárias HaGeZi Multi NORMAL e Pop-Up Ads atualizadas a cada 12h em primeiro plano, índice compacto offline, atualização manual no escudo. Abrangência geral, não garante todo anúncio. Dois toques no OK sobre player tentam tela cheia padrão, com fallback sem barra superior. Interface e limite de cache preservados. Assinatura temporária diferente da versão anterior; desinstalação pode ser necessária (os dados locais poderão ser perdidos). Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."

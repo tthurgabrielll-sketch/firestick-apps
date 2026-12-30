@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {classify,gamblingHost,containsPromo}=require('../app/src/main/assets/cosmetic.js');
+const {classify,gamblingHost,containsPromo,isPromoLink,portalHost}=require('../app/src/main/assets/cosmetic.js');
 let n=0;function check(v,label){assert.ok(v,label);n++}
 const bonus='GANHE R$ 20 EM BÔNUS Entre no Telegram';
 check(containsPromo(bonus),'exact photo banner wording');
@@ -20,4 +20,16 @@ check(gamblingHost('bet365.example.test'),'numeric gambling label');
 check(gamblingHost('1xbet.example.test'),'numeric gambling label variant');
 check(!gamblingHost('alphabet.example.test'),'ordinary substring not gambling');
 check(!gamblingHost('challenges.cloudflare.com'),'Cloudflare challenge untouched');
+check(gamblingHost('chillbet.example.test'),'reported brand');
+check(gamblingHost('promo-chillbet.example.test'),'brand variant');
+check(!gamblingHost('notchillbet.example.test'),'not substring match');
+check(isPromoLink('https://cdn.example.test/assets/chillbet-banner.webp'),'branded asset');
+check(!isPromoLink('https://news.example.test/chillbet-analysis'),'editorial link retained');
+check(classify({text:'Chillbet',overlay:true})==='hide','branded overlay');
+check(classify({text:'Chillbet in the news'})==='allow','ordinary editorial text');
+check(portalHost('multicanaishd.ad'),'portal context');
+check(!portalHost('multicanaishd.ad.example.test'),'portal hostname boundary');
+check(classify({text:"Confirm you're not a robot 18+",qr:true,age:true,portalContext:true})==='hide','exact reported ad signature on portal');
+check(classify({text:"Confirm you're not a robot 18+",qr:true,age:true,portalContext:true,trustedChallenge:true})==='allow','legitimate security challenge retained');
+check(classify({text:"Confirm you're not a robot",qr:true,portalContext:true})==='allow','normal QR challenge retained without age badge');
 console.log(n+' cosmetic classification checks passed');

@@ -14,7 +14,10 @@
     try {
       const u = new URL(typeof value === 'string' ? value : value.url || String(value), location.href);
       const h = u.hostname.toLowerCase(), p = u.pathname.toLowerCase();
-      return adDomains.some(d => h === d || h.endsWith('.'+d)) ||
+      const brandHost=h.split('.').some(label=>/^(?:chill-?bet(?:[0-9]+|-(?:br|promo|ads|affiliate|affiliates|bonus|casino|oficial)|affiliates|partners)?|(?:ads|promo|affiliate|afiliados)-chill-?bet)$/.test(label));
+      const brandAsset=/(?:^|\/)(?:[^/]*[-_])?chill[-_]?bet(?:[-_](?:ad|ads|banner|bonus|promo|popup|qr|qrcode|affiliate|creative)(?:[-_][a-z0-9]+)*)?\.(?:js|png|jpe?g|webp|gif|svg|html|mp4)$/.test(p)
+        || /(?:^|\/)(?:ads|advertising|creatives|banners|popups|affiliates)\/chill[-_]?bet(?:\/|$)/.test(p);
+      return brandHost || brandAsset || adDomains.some(d => h === d || h.endsWith('.'+d)) ||
         (/(^|\.)(youtube(?:-nocookie)?\.com|google\.com(?:\.br)?)$/.test(h) &&
         /^\/(pagead\/|api\/stats\/(ads|atr)|get_midroll|youtubei\/v1\/advertising|ptracking|pcs\/click|ads\/)/.test(p)) ||
         (/googlevideo\.com$/.test(h) && (u.searchParams.get('is_ad')==='1' || u.searchParams.has('adformat')));

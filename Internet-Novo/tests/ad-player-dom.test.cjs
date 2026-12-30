@@ -17,6 +17,9 @@ body{margin:10px;background:#101010;color:white}#video{position:absolute;left:20
 <div class="ad-overlay" id="adqr">Confirm you're not a robot <span>18+</span><canvas aria-label="QR code"></canvas></div>
 <video id="video" preload="none"></video>
 <iframe id="frame" title="Test player" srcdoc="<p>Placeholder</p>" allowfullscreen></iframe>
+<div id="brand" class="popup">Chillbet</div>
+<div id="brandqr" class="qr-overlay">Confirm you're not a robot <span>18+</span><canvas aria-label="QR code"></canvas><span>Chillbet</span></div>
+<div id="editorial">Chillbet no noticiário</div>
 <div id="results">PENDING</div>
 <script>${cosmetic}</script>
 <script>
@@ -38,6 +41,7 @@ setTimeout(function(){
  ['known banner',hidden('promo')],['gambling link',hidden('affiliate')],['ordinary Telegram preserved',!hidden('telegram')],
  ['real challenge preserved',!hidden('legit')],['ambiguous QR preserved with warning',!hidden('qr')&&!!document.getElementById('__internetQrWarning')],
  ['ad-context QR hidden',hidden('adqr')],['dynamic promo hidden',hidden('late')],
+ ['brand overlay hidden',hidden('brand')],['brand QR hidden',hidden('brandqr')],['editorial retained',!hidden('editorial')],
  ['video fullscreen',result==='fullscreen-requested'&&videoCalled===1],
  ['allowed frame fullscreen',frameResult==='fullscreen-requested'&&frameCalled===1]];
  document.getElementById('results').textContent='FIXTURE_'+checks.filter(c=>c[1]).length+'_OF_'+checks.length+' '+JSON.stringify(checks);
@@ -49,6 +53,6 @@ try{
  if(r.error||r.status!==0)throw new Error(String(r.error||r.stderr));
  const result=r.stdout.match(/<div id="results">([^<]*)<\/div>/);
  console.log(result?result[1]:'fixture did not emit results');
- assert.ok(result&&result[1].includes('FIXTURE_9_OF_9'),'all DOM checks must pass');
- console.log('9 actual Chromium DOM checks passed');
+ assert.ok(result&&result[1].includes('FIXTURE_12_OF_12'),'all DOM checks must pass');
+ console.log('12 actual Chromium DOM checks passed');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

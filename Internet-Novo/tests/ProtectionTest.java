@@ -45,6 +45,14 @@ public final class ProtectionTest {
         check(Protection.navigate("https://example.test/","https://t.me/example",true,false)==Protection.Navigation.CONFIRM,"unrelated Telegram link still confirmable");
         check(Protection.navigate("https://multicanaishd.ad/","https://unrecognized.example.test/offer",false,false)==Protection.Navigation.BLOCK,"unknown cross-domain auto redirect");
         check(!Protection.blockResource("https://r12.googlevideo.com/videoplayback?id=ordinary"),"normal CDN playback remains");
+        check(Protection.blockResource("https://chillbet.example.test/ad"),"reported brand");
+        check(Protection.blockResource("https://track.chillbet123.example.test/"),"brand numeric variant");
+        check(Protection.blockResource("https://promo-chillbet.example.test/"),"brand promo variant");
+        check(Protection.blockResource("https://cdn.example.test/assets/chillbet-banner.webp"),"branded banner on neutral host");
+        check(Protection.blockResource("https://cdn.example.test/creatives/chillbet/frame.html"),"branded creative folder");
+        check(Protection.navigate("https://multicanaishd.ad","https://chillbet.example.test/",true,false)==Protection.Navigation.BLOCK,"brand redirect refused even with click");
+        check(!Protection.blockResource("https://newsletter.example.test/articles/chillbet-review"),"editorial path not blocked");
+        check(!Protection.blockResource("https://notchillbet.example.test/"),"not substring match");
         System.out.println(n+" checks passed");
     }
 }
