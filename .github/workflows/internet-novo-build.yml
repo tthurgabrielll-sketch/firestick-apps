@@ -1,4 +1,4 @@
-name: Internet Novo 1.4 — build e APK
+name: Internet Novo 1.5 — build e APK
 on:
   push:
     branches: [internet-novo-v1]
@@ -43,6 +43,8 @@ jobs:
           java -cp /tmp/internet-tests br.com.internet.novo.RemoteGestureTest
           javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/RemoteRuleSet.java tests/RemoteRuleSetTest.java
           java -cp /tmp/internet-tests br.com.internet.novo.RemoteRuleSetTest
+          javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,PlaybackDiagnostics}.java tests/MediaRequestPolicyTest.java
+          java -cp /tmp/internet-tests br.com.internet.novo.MediaRequestPolicyTest
       - name: Check current community list format
         working-directory: Internet-Novo
         run: |
@@ -65,9 +67,44 @@ jobs:
           else
             echo "::warning::Chromium unavailable; real DOM fixture not run."
           fi
+      - name: Actual video playback over HTTP, real double clicks and MSE
+        working-directory: Internet-Novo
+        run: |
+          set -euo pipefail
+          CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          CHROMIUM_PATH="$CHROME" node tests/real-playback.test.cjs
       - name: Compile Android APK
         working-directory: Internet-Novo
         run: gradle --no-daemon :app:assembleRelease
+      - name: Android emulator playback smoke test (when hardware acceleration is available)
+        working-directory: Internet-Novo
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::warning::No KVM on this runner; actual Android WebView smoke test not run."
+            exit 0
+          fi
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          if ! timeout 240 sdkmanager "emulator" "system-images;android-30;google_apis;x86_64"; then
+            echo "::warning::Android emulator image unavailable; actual Android WebView smoke test not run."
+            exit 0
+          fi
+          echo no | avdmanager create avd --force -n internet-playback -k "system-images;android-30;google_apis;x86_64" -d "pixel_2"
+          "$ANDROID_HOME/emulator/emulator" -avd internet-playback -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -no-boot-anim > /tmp/internet-emulator.log 2>&1 &
+          EMU_PID=$!
+          trap 'adb emu kill || true; kill "$EMU_PID" || true' EXIT
+          if ! timeout 150 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 4; done'; then
+            cat /tmp/internet-emulator.log | tail -40
+            echo "::warning::Android emulator failed to boot; actual Android WebView smoke test not run."
+            exit 0
+          fi
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          gradle --no-daemon :app:connectedDebugAndroidTest
+          echo "ANDROID_SMOKE_COMPLETE"
       - name: Sign and verify independent test APK
         run: |
           set -euo pipefail
@@ -80,11 +117,11 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -p 4 Internet-Novo/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.4.0.apk "$work/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.4.0.apk
-          "$bt/aapt2" dump badging dist/Internet-Novo-1.4.0.apk | grep "name='br.com.internet.novo' versionCode='5' versionName='1.4.0'"
+          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.5.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.5.0.apk
+          "$bt/aapt2" dump badging dist/Internet-Novo-1.5.0.apk | grep "name='br.com.internet.novo' versionCode='6' versionName='1.5.0'"
           rm -f dist/*.idsig
-          (cd dist && sha256sum Internet-Novo-1.4.0.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum Internet-Novo-1.5.0.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: internet-novo-apk
@@ -94,8 +131,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view internet-novo-v1.4.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view internet-novo-v1.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; existing APK will not be overwritten."
             exit 1
           fi
-          gh release create internet-novo-v1.4.0 dist/Internet-Novo-1.4.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.4.0 — Fire TV" --prerelease --notes "Chillbet e assinatura do QR publicitário relatado bloqueados; verificações legítimas preservadas. Listas comunitárias HaGeZi Multi NORMAL e Pop-Up Ads atualizadas a cada 12h em primeiro plano, índice compacto offline, atualização manual no escudo. Abrangência geral, não garante todo anúncio. Barra residual de anúncio e X removidos somente quando associados a anúncio identificado. Duplo OK tenta dar play a vídeo pausado e tela cheia; cursor e comandos do controle funcionam também na camada nativa. Filtros cosméticos incrementais, cache normal durante reprodução e atualização de listas quando a navegação terminar. Limite de limpeza de 70 MB preservado. Assinatura temporária diferente da versão anterior; desinstalação pode ser necessária (os dados locais poderão ser perdidos). Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."
+          gh release create internet-novo-v1.5.0 dist/Internet-Novo-1.5.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.5.0 — Fire TV" --prerelease --notes "Chillbet e assinatura do QR publicitário relatado bloqueados; verificações legítimas preservadas. Listas comunitárias HaGeZi Multi NORMAL e Pop-Up Ads atualizadas a cada 12h em primeiro plano, índice compacto offline, atualização manual no escudo. Abrangência geral, não garante todo anúncio. Barra residual de anúncio e X removidos somente quando associados a anúncio identificado. Duplo OK tenta dar play a vídeo pausado e tela cheia; cursor e comandos do controle funcionam também na camada nativa. Filtros cosméticos incrementais, cache normal durante reprodução e atualização de listas quando a navegação terminar. Limite de limpeza de 70 MB preservado. Separação de listas geral e pop-up, exceção restrita para GET de mídia identificada na lista geral, sem liberar domínios locais/popup. Diagnóstico por página e vídeo sintético local. Teste real de avanço de vídeo, duplo clique e MSE em Chromium; teste Android quando o emulador está disponível. Assinatura temporária diferente da versão anterior; desinstalação pode ser necessária (os dados locais poderão ser perdidos). Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."

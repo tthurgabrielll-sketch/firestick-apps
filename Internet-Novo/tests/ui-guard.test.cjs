@@ -22,4 +22,8 @@ check(src.includes('target.dispatchTouchEvent(down)')&&src.includes('target.disp
 check(src.includes('playerDocumentStart=true')&&src.includes('fullscreenJs+"();"'),'Playback gesture listener injected in frames');
 check(src.includes('fullscreenContent=null;fullscreenCursor=null'),'Fullscreen resources detached on exit');
 check(src.includes('remoteFilters!=null&&!browsing'),'Background list download avoids active browsing');
+check(src.includes('r.getMethod(),r.getRequestHeaders()'),'Preserve request metadata to distinguish media');
+check(src.includes('CommunityIndex.Match.STRICT')&&src.includes('MediaRequestPolicy.identifiedMedia'),'Strict filters retain priority');
+check(src.includes('playbackDiagnostics.error')&&src.includes('onReceivedHttpError'),'Record network failures');
+check(src.includes('openPlaybackTest')&&src.includes('PlaybackTestAssets.PAGE'),'Diagnostic video accessible from UI');
 console.log(n+' UI and storage invariants passed');

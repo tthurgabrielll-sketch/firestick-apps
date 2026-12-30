@@ -94,18 +94,24 @@ final class RemoteRuleSet {
     }
     void write(OutputStream stream)throws IOException{
         DataOutputStream out=new DataOutputStream(new BufferedOutputStream(stream));
+        writeRecord(out);out.flush();
+    }
+    void writeRecord(DataOutputStream out)throws IOException{
         out.writeInt(MAGIC);out.writeLong(updatedAt);out.writeInt(keys.length);
         for(long key:keys)out.writeLong(key);
-        out.flush();
     }
     static RemoteRuleSet read(InputStream stream)throws IOException{
         DataInputStream in=new DataInputStream(new BufferedInputStream(stream));
+        RemoteRuleSet result=readRecord(in);
+        if(in.read()!=-1)throw new IOException("trailing data");
+        return result;
+    }
+    static RemoteRuleSet readRecord(DataInputStream in)throws IOException{
         if(in.readInt()!=MAGIC)throw new IOException("format");
         long when=in.readLong();int count=in.readInt();
         if(count<1||count>MAX_ENTRIES||when<=0)throw new IOException("invalid index");
         long[] keys=new long[count];
         for(int i=0;i<count;i++){keys[i]=in.readLong();if(i>0&&keys[i]<=keys[i-1])throw new IOException("invalid order");}
-        if(in.read()!=-1)throw new IOException("trailing data");
         return new RemoteRuleSet(keys,when);
     }
 }

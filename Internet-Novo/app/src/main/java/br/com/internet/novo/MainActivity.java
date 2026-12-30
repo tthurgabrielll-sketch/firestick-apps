@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -31,6 +32,7 @@ import androidx.webkit.WebViewFeature;
 import java.io.*;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,6 +65,8 @@ public final class MainActivity extends Activity {
     private volatile String lastAllowed="",lastAllowedHost="";
     private String expected="", guardJs="", cosmeticJs="", fullscreenJs="";
     private RemoteFilterStore remoteFilters;
+    private PlaybackTestAssets testAssets;
+    private final PlaybackDiagnostics playbackDiagnostics=new PlaybackDiagnostics();
     private long lastOkAt=-1L;
     private float lastOkX,lastOkY;
     private String lastOkPage="";
@@ -85,6 +89,7 @@ public final class MainActivity extends Activity {
         immersive();
         root=new FrameLayout(this); root.setBackgroundColor(BG); setContentView(root);
         remoteFilters=new RemoteFilterStore(getApplicationContext());
+        testAssets=new PlaybackTestAssets(getApplicationContext());
         guardJs=readAsset("protection.js");cosmeticJs=readAsset("cosmetic.js");fullscreenJs=readAsset("player-fullscreen.js");
         buildHome(); buildBrowser(); showHome(false);
     }
@@ -281,12 +286,13 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=24) installServiceWorkerGuard();
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
-                return intercept(r.getUrl().toString(),!r.isForMainFrame());
+                return intercept(r.getUrl().toString(),!r.isForMainFrame(),r.getMethod(),r.getRequestHeaders());
             }
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,String url){return intercept(url,true);}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,String url){return intercept(url,true,"",Collections.emptyMap());}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){
                 String url=req.getUrl().toString();
                 if(!req.isForMainFrame()) {
+                    if(MediaRequestPolicy.safeEmbeddedInternal(url))return false;
                     if(!Protection.isHttps(url) || Protection.blockResource(url) || communityBlocked(url)){blockedNav.incrementAndGet();return true;}return false;
                 }
                 return decideNavigation(url,req.hasGesture());
@@ -299,7 +305,7 @@ public final class MainActivity extends Activity {
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
-                lastAllowed=url;lastAllowedHost=Protection.host(url);expected="";lastOkAt=-1L;updateHost(url);loading.setVisibility(View.VISIBLE);
+                lastAllowed=url;lastAllowedHost=Protection.host(url);expected="";lastOkAt=-1L;playbackDiagnostics.reset();updateHost(url);loading.setVisibility(View.VISIBLE);
                 injectProtectionFallback(v,false);
             }
             @Override public void onPageFinished(WebView v,String url){
@@ -313,9 +319,13 @@ public final class MainActivity extends Activity {
                 loading.setVisibility(View.INVISIBLE);
                 updateHost(url);maybeCleanStorage();
             }
-            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(browsing) notice("Conexão insegura bloqueada");}
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();playbackDiagnostics.error(Protection.host(e.getUrl()),e.getPrimaryError(),"SSL");if(browsing) notice("Conexão insegura bloqueada");}
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+                playbackDiagnostics.error(Protection.host(r.getUrl().toString()),e.getErrorCode(),"rede");
                 if(r.isForMainFrame()){loading.setVisibility(View.INVISIBLE);notice("Página indisponível. Tente recarregar ou pesquisar no Google.");}
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
+                playbackDiagnostics.error(Protection.host(r.getUrl().toString()),response.getStatusCode(),"HTTP");
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 if(web==v){webFrame.removeView(v);webFrame.removeView(cursor);v.destroy();createWeb();
@@ -353,17 +363,32 @@ public final class MainActivity extends Activity {
             ServiceWorkerController c=ServiceWorkerController.getInstance();
             c.getServiceWorkerWebSettings().setAllowContentAccess(false);
             c.getServiceWorkerWebSettings().setAllowFileAccess(false);
-            c.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return intercept(request.getUrl().toString(),!request.isForMainFrame());}});
+            c.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){return intercept(request.getUrl().toString(),!request.isForMainFrame(),request.getMethod(),request.getRequestHeaders());}});
         }catch(RuntimeException ignored){}
     }
-    private boolean communityBlocked(String url){
-        // Community lists supplement the local filters on external domains, without a system-wide DNS or proxy.
-        String host=Protection.host(url);
-        return remoteFilters!=null&&!Protection.sameSiteHosts(lastAllowedHost,host)&&remoteFilters.blocksHost(host);
+    private CommunityIndex.Match communityMatch(String host){
+        if(remoteFilters==null||Protection.sameSiteHosts(lastAllowedHost,host))return CommunityIndex.Match.NONE;
+        return remoteFilters.matchHost(host);
     }
-    private WebResourceResponse intercept(String url,boolean subresource){
-        if(!Protection.blockResource(url)&&!(subresource&&communityBlocked(url)))return null;
-        blockedRequests.incrementAndGet();
+    private boolean communityBlocked(String url){
+        return communityMatch(Protection.host(url))!=CommunityIndex.Match.NONE;
+    }
+    private WebResourceResponse intercept(String url,boolean subresource,String method,Map<String,String> headers){
+        WebResourceResponse asset=testAssets==null?null:testAssets.intercept(url,headers);
+        if(asset!=null)return asset;
+        String host=Protection.host(url);
+        String reason=null;
+        if(Protection.blockResource(url))reason="local";
+        else if(subresource){
+            CommunityIndex.Match match=communityMatch(host);
+            if(match==CommunityIndex.Match.STRICT)reason="strict";
+            else if(match==CommunityIndex.Match.GENERAL){
+                if(MediaRequestPolicy.identifiedMedia(url,method,headers)){playbackDiagnostics.mediaAllowed();return null;}
+                reason="general";
+            }
+        }
+        if(reason==null)return null;
+        playbackDiagnostics.block(host,reason);blockedRequests.incrementAndGet();
         return new WebResourceResponse("text/plain","UTF-8",204,"No Content",
             Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));
     }
@@ -385,10 +410,11 @@ public final class MainActivity extends Activity {
     private void openDirect(String url){
         if(!Protection.isHttps(url)||Protection.blockResource(url)){notice("Endereço não permitido");return;}
         hideKeyboard();boolean entering=!browsing;browsing=true;
-        firstLoad=entering;lastOkAt=-1L;lastAllowed=url;lastAllowedHost=Protection.host(url);expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
+        firstLoad=entering;lastOkAt=-1L;playbackDiagnostics.reset();lastAllowed=url;lastAllowedHost=Protection.host(url);expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
         web.onResume();web.stopLoading();if(entering){pointerX=-1;pointerY=-1;}
         updateHost(url);web.loadUrl(url);focusPage();
     }
+    void openPlaybackTest(){pointerX=-1;pointerY=-1;openDirect(PlaybackTestAssets.PAGE);}
     private void hideKeyboard(){
         View f=getCurrentFocus();if(f!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(f.getWindowToken(),0);
     }
@@ -415,8 +441,19 @@ public final class MainActivity extends Activity {
             (documentStart&&cosmeticDocumentStart?"Proteção de scripts antes do carregamento, inclusive em frames.":"Proteção de scripts em modo compatível; o filtro de rede continua ativo.")+
             "\n\nPublicidade de apostas e promoções bloqueadas. Não escaneie QR codes desconhecidos; verificações legítimas são preservadas. Anúncios integrados ao vídeo podem escapar do filtro.\n\n"+(remoteFilters==null?"":remoteFilters.status()+"\n\n")+storageDetail();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Proteção ativa").setMessage(detail)
-            .setPositiveButton("Fechar",(d,w)->{}).setNegativeButton("Atualizar filtros",(d,w)->{if(remoteFilters!=null)notice(remoteFilters.refresh(true)?"Atualizando listas em segundo plano":"Atualização em andamento ou recente");}).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).create();
+            .setPositiveButton("Fechar",(d,w)->{}).setNegativeButton("Atualizar filtros",(d,w)->{if(remoteFilters!=null)notice(remoteFilters.refresh(true)?"Atualizando listas em segundo plano":"Atualização em andamento ou recente");}).setNeutralButton("Diagnóstico",(d,w)->showPlaybackDiagnostics()).create();
         dialog.show();
+    }
+    private void showPlaybackDiagnostics(){
+        String report=playbackDiagnostics.report();
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Diagnóstico do player").setMessage(report+"\n\nNão é possível ver o estado interno de um player externo fechado.")
+            .setPositiveButton("Testar vídeo local",(d,w)->openPlaybackTest()).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).setNegativeButton("Voltar",(d,w)->showProtection()).create();
+        dlg.show();
+        if(browsing&&web!=null){
+            web.evaluateJavascript("(function(){var a=document.querySelectorAll('video'),s=[];for(var i=0;i<Math.min(a.length,3);i++){var v=a[i];s.push('Vídeo '+(i+1)+': '+(v.paused?'pausado':'ativo')+', tempo '+v.currentTime.toFixed(1)+'s, readyState '+v.readyState+', erro '+(v.error?v.error.code:0));}return s.length?s.join(' | '):'Nenhum vídeo acessível neste quadro';})()",value->{
+                if(dlg.isShowing())dlg.setMessage(report+"\n\n"+(value==null?"Estado não disponível":value));
+            });
+        }
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         int key=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
@@ -504,7 +541,8 @@ public final class MainActivity extends Activity {
     private void clickPointer(){
         initPointer();long t=SystemClock.uptimeMillis();
         MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,pointerX,pointerY,0);
-        MotionEvent up=MotionEvent.obtain(t,t+35,MotionEvent.ACTION_UP,pointerX,pointerY,0);
+        MotionEvent up=MotionEvent.obtain(t,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,pointerX,pointerY,0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         web.dispatchTouchEvent(down);web.dispatchTouchEvent(up);down.recycle();up.recycle();cursor.invalidate();
     }
     private void initFullscreenPointer(){
@@ -527,7 +565,8 @@ public final class MainActivity extends Activity {
         View target=fullscreenContent;if(target==null||videoFrame==null)return;initFullscreenPointer();
         long t=SystemClock.uptimeMillis();
         MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,fullscreenX,fullscreenY,0);
-        MotionEvent up=MotionEvent.obtain(t,t+35,MotionEvent.ACTION_UP,fullscreenX,fullscreenY,0);
+        MotionEvent up=MotionEvent.obtain(t,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,fullscreenX,fullscreenY,0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         boolean consumed=target.dispatchTouchEvent(down);consumed=target.dispatchTouchEvent(up)||consumed;
         down.recycle();up.recycle();
         if(!consumed&&fullscreenContent==target){

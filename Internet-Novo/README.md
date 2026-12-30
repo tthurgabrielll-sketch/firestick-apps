@@ -1,6 +1,6 @@
 # Internet — Fire TV (novo aplicativo independente)
 
-Navegador Fire TV nativo v1.4.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
+Navegador Fire TV nativo v1.5.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
 
 ## Controle remoto
 - Direcionais e OK: grid de início, cursor no navegador, clique e rolagem nas bordas da tela.
@@ -68,3 +68,10 @@ A versão 1.2 incorpora o relato com banner de bônus e QR code observado após 
 - Cursor independente sobre a tela cheia nativa, setas/OK encaminhados à view do player. Voltar restaura navegação.
 - Remoção de barras residuais estreitas com X apenas quando existe elemento publicitário confirmado ou marcador específico, preservando controles de player, CAPTCHA e caixas de diálogo comuns.
 - Filtro DOM incremental com filas e orçamento de trabalho; não observa alterações de estilo de cada frame de animação. CSS persistente, verificação de JSON reduzida e regras nativas pré-compiladas. A redução de trabalho foi validada em páginas de teste, não por medição de FPS num Fire Stick físico.
+
+## Internet 1.5 — diagnóstico de reprodução e rede
+- As listas comunitárias agora são guardadas separadamente: Multi NORMAL e Pop-Up Ads. A regra local e a lista específica de pop-ups têm prioridade. Uma requisição GET de mídia bem identificada (manifesto, segmento, vídeo/áudio) de domínio que consta **apenas** na lista geral pode passar se não tiver sinais de publicidade. Rotas, scripts, documentos, redirecionamentos, domínios publicitários explícitos e pop-ups continuam bloqueados. Essa compatibilidade pode permitir mídia publicitária não identificável em um domínio da lista geral; não é uma promessa de bloqueio total. A lista antiga combinada continua estrita até a atualização bem-sucedida das duas listas. Não há desbloqueio de DRM, paywall, CAPTCHA ou outras verificações.
+- Permite contextos internos HTTPS blob, about:blank e about:srcdoc somente em subframes, não como navegação principal. Mantém TLS válido, bloqueio de arquivos e de esquemas externos.
+- Escudo > Diagnóstico: mostra contadores locais, códigos de erro HTTP/rede, domínios bloqueados (sem URLs completas, parâmetros ou histórico), e estado dos vídeos acessíveis. Pode não ver os players em iframes de outra origem.
+- Testar vídeo local: vídeo sintético sem som, criado para o app, com 12 segundos e suporte a HTTP Range em origem HTTPS interna. Permite separar problema de decodificação/controle do problema de conexão/origem. Consome aproximadamente 140 KB no APK.
+- Teste real Chromium: mídia MP4 autoral via servidor HTTP de teste com Range, iframe de outra origem e MSE fragmentado, dois cliques confiáveis, avanço do relógio de mídia, tela cheia e filtro de anúncio sintético. Teste de instrumentação Android com tecla OK, dois OKs, cursor e Voltar quando runner disponibiliza KVM/emulador. Não substitui teste em Fire TV físico, nem verifica fontes de terceiros.
