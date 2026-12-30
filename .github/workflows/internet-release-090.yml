@@ -1,4 +1,4 @@
-name: Internet 0.9.0 — assinar e publicar candidato
+name: Internet 0.9.0 — publicar APK de teste
 on:
   push:
     branches: [firetv-correcoes-0.9.0]
@@ -12,18 +12,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check original signing configuration without exposing credentials
-        env:
-          KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
-          STOREPASS: ${{ secrets.FIRETV_STOREPASS }}
-          KEYPASS: ${{ secrets.FIRETV_KEYPASS }}
-          ALIAS: ${{ secrets.FIRETV_ALIAS }}
-        run: |
-          set -eu
-          if [ -z "$KEY_B64" ] || [ -z "$STOREPASS" ] || [ -z "$KEYPASS" ] || [ -z "$ALIAS" ]; then
-            echo "::error::Original signing credentials not configured. Do not create a replacement key without approval."
-            exit 1
-          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -39,37 +27,27 @@ jobs:
           run-id: '52788650075'
           name: internet-unsigned-for-signing
           path: unsigned
-      - name: Sign verified build and compare with installed version certificate
-        env:
-          KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
-          STOREPASS: ${{ secrets.FIRETV_STOREPASS }}
-          KEYPASS: ${{ secrets.FIRETV_KEYPASS }}
-          ALIAS: ${{ secrets.FIRETV_ALIAS }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Sign test APK with temporary authorized signature
+        shell: bash
         run: |
           set -euo pipefail
           umask 077
-          key="$RUNNER_TEMP/internet-signing.jks"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$KEY_B64" | base64 -d > "$key"
-          mkdir -p dist old
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          export STOREPASS="$(openssl rand -hex 32)"
+          export KEYPASS="$STOREPASS"
+          keytool -genkeypair -storetype PKCS12 -keystore "$work/internet.p12" -storepass:env STOREPASS -keypass:env KEYPASS -alias internet-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Internet Fire TV temporary test"
+          mkdir -p dist
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 unsigned/internet-release-unsigned.apk aligned.apk
-          "$signer" sign --ks "$key" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-0.9.0.apk aligned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 unsigned/internet-release-unsigned.apk "$work/aligned.apk"
+          "$signer" sign --ks "$work/internet.p12" --ks-key-alias internet-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-0.9.0.apk "$work/aligned.apk"
           "$signer" verify --verbose --print-certs dist/Internet-0.9.0.apk
-          gh release download firetv-apps-v0.8.0 --pattern 'Internet-0.8.0.apk' --dir old --repo "$GITHUB_REPOSITORY"
-          cert() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:' | sort; }
-          oldcert="$(cert old/Internet-0.8.0.apk)"
-          newcert="$(cert dist/Internet-0.9.0.apk)"
-          if [ -z "$oldcert" ] || [ "$oldcert" != "$newcert" ]; then
-            echo "::error::Certificate differs from Internet 0.8.0. Approval is required before distributing."
-            exit 1
-          fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging dist/Internet-0.9.0.apk | grep "name='com.firetv.internet' versionCode='9' versionName='0.9.0'"
+          rm -f dist/*.idsig
           (cd dist && sha256sum Internet-0.9.0.apk > SHA256SUMS.txt)
-      - name: Publish tested candidate
+      - name: Publish candidate with temporary signature
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view internet-v0.9.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release already exists; no replacement"; exit 1; fi
-          gh release create internet-v0.9.0 dist/* --repo "$GITHUB_REPOSITORY" --target "a66ed9ac701b539148ec89686a8492e66621c68e" --title "Internet 0.9.0 — teste" --prerelease --notes "29 verificações Java e testes reais de proteção em Chromium passaram, compilação verificada e assinatura comparada com Internet 0.8.0. Reprodução e validação física em Fire TV pendentes; não é versão final."
+          gh release create internet-v0.9.0 dist/Internet-0.9.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "a66ed9ac701b539148ec89686a8492e66621c68e" --title "Internet 0.9.0 — teste" --prerelease --notes "Assinatura temporária nova autorizada; desinstalação da versão anterior pode ser necessária e futuras atualizações poderão exigir reinstalação. Nenhuma chave privada publicada ou preservada no repositório. 29 verificações Java e testes reais de proteção em Chromium passaram, compilação e assinatura verificadas. Reprodução e validação física no Fire TV pendentes; não é versão final."
