@@ -2,7 +2,7 @@ name: TV SeeYou — testar Android TV e gerar APK
 on:
   push:
     branches: [tv-seeyou-0.4.0-testes]
-    paths: ['TV-SeeYou/**','.github/workflows/tv.yml']
+    paths: ['TV-SeeYou/tv/**','TV-SeeYou/tests/**','.github/workflows/tv.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -39,22 +39,63 @@ jobs:
           node --check TV-SeeYou/tv/assets/navigation.js
           node TV-SeeYou/tests/navigation-mock.js
       - name: Install Android TV emulator and build tools
+        shell: bash
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-30;android-tv;x86"
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          echo no | avdmanager create avd -n seeyou_tv -k "system-images;android-30;android-tv;x86" --force
+          set -euxo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator"
+          sdkmanager --list --channel=0 > /tmp/sdk-packages.txt
+          image="system-images;android-34;android-tv;x86_64"
+          if ! grep -Fq "$image" /tmp/sdk-packages.txt; then
+            image="system-images;android-30;android-tv;x86"
+          fi
+          sdkmanager "$image"
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          echo no | avdmanager create avd -n seeyou_tv -k "$image" --force
+      - name: Compile debug application and instrumentation (not navigation validation)
+        working-directory: TV-SeeYou
+        run: gradle --no-daemon :tv:assembleDebug :tv:assembleDebugAndroidTest
       - name: Start emulator and exercise actual Android WebView using D-pad events
         working-directory: TV-SeeYou
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p test-evidence
-          "$ANDROID_HOME/emulator/emulator" -avd seeyou_tv -no-window -no-audio -no-snapshot -gpu swiftshader_indirect >test-evidence/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = "1" ]; do sleep 3; done'
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm size
-          adb shell pm list features >test-evidence/features.txt
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -version
+          "$emulator" -list-avds
+          if "$emulator" -accel-check 2>&1 | tee test-evidence/accel-check.txt | grep -q 'is installed and usable'; then
+            accel=on
+          elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            accel=auto
+          else
+            accel=off
+          fi
+          echo "Acceleration: $accel"
+          adb start-server
+          "$emulator" -avd seeyou_tv -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel "$accel" -cores 2 -memory 2048 -verbose >test-evidence/emulator.log 2>&1 &
+          emu_pid=$!
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "Emulator/test failed ($rc)"; tail -150 test-evidence/emulator.log || true; fi' EXIT
+          deadline=$((SECONDS+600))
+          until timeout 8 adb -s emulator-5554 get-state 2>/dev/null | grep -qx device; do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then echo "Emulator exited before ADB became available"; exit 1; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "ADB not connected after 10 minutes"; exit 124; fi
+            adb devices -l
+            sleep 10
+          done
+          deadline=$((SECONDS+600))
+          until [ "$(timeout 8 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then echo "Emulator exited before boot completed"; exit 1; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "Android did not complete startup"; exit 124; fi
+            echo "Waiting for Android to boot"
+            sleep 10
+          done
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell pm list features >test-evidence/features.txt
           grep -q android.software.leanback test-evidence/features.txt
           gradle --no-daemon :tv:connectedDebugAndroidTest
       - name: Collect evidence from Android independently of build status
@@ -62,9 +103,10 @@ jobs:
         working-directory: TV-SeeYou
         run: |
           mkdir -p test-evidence
-          adb logcat -d >test-evidence/logcat.txt 2>&1 || true
-          adb exec-out screencap -p >test-evidence/last-screen.png || rm -f test-evidence/last-screen.png
-          adb emu kill || true
+          tail -150 test-evidence/emulator.log || true
+          timeout 15 adb logcat -d >test-evidence/logcat.txt 2>&1 || true
+          timeout 15 adb exec-out screencap -p >test-evidence/last-screen.png || rm -f test-evidence/last-screen.png
+          timeout 10 adb emu kill || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
