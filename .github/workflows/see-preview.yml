@@ -1,0 +1,28 @@
+name: SeeYou — capturar tela de teste
+on:
+  push:
+    branches: [firetv-correcoes-0.9.0]
+    paths: ['TV-SeeYou/tests/navigation-browser.js','.github/workflows/see-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Chromium test dependency
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Run real navigation test and capture the relocated original menu
+        run: |
+          mkdir -p evidence
+          SEEYOU_SCREENSHOT="$PWD/evidence/seeyou-menu-superior-teste.png" CHROME_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')" node TV-SeeYou/tests/navigation-browser.js
+          test -s evidence/seeyou-menu-superior-teste.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seeyou-menu-superior-teste
+          path: evidence/seeyou-menu-superior-teste.png
+          if-no-files-found: error

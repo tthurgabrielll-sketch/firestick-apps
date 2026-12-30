@@ -108,6 +108,10 @@ jobs:
             sleep 10
           done
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm size 1920x1080
+          adb -s emulator-5554 shell wm density 160
+          adb -s emulator-5554 shell settings put system accelerometer_rotation 0
+          adb -s emulator-5554 shell settings put system user_rotation 0
           adb -s emulator-5554 shell wm size
           adb -s emulator-5554 shell pm list features >test-evidence/features.txt
           grep -q android.software.leanback test-evidence/features.txt
