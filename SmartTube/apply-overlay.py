@@ -24,3 +24,8 @@ if code.count(old)!=1:
  raise RuntimeError("SmartTube playback session changed; review the Fire TV voice integration")
 fragment.write_text(code.replace(old,new))
 print("Fire TV voice session: active during playback")
+
+
+# Review anchors against the exact pinned upstream tree before applying.
+import runpy
+runpy.run_path(str(Path(__file__).parent/"firetv-voice.py"))["patch_voice"](target)
