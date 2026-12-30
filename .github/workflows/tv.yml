@@ -42,7 +42,11 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libnss3 libx11-6 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6 libxkbcommon0 libgl1 libegl1 libgbm1
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator"
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/emulator-ldd.txt
+          if grep -q 'not found' /tmp/emulator-ldd.txt; then echo 'Emulator missing shared libraries'; exit 1; fi
           sdkmanager --list --channel=0 > /tmp/sdk-packages.txt
           image="system-images;android-34;android-tv;x86_64"
           if ! grep -Fq "$image" /tmp/sdk-packages.txt; then
