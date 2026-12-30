@@ -1,4 +1,4 @@
-name: Prepare signed SmartTube test candidate
+name: Sign and publish SmartTube Fire TV test candidate
 on:
   push:
     branches: [smarttube-firetv-4-testes]
@@ -10,6 +10,9 @@ jobs:
   signed_candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,45 +26,60 @@ jobs:
           cmdline-tools-version: '11076708'
           packages: 'platform-tools'
       - run: sdkmanager "build-tools;35.0.0"
-      - name: Retrieve successful, exact tested candidate and existing package
+      - name: Retrieve successful exact tested candidate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run view 52750477529 --repo "$GITHUB_REPOSITORY" --json conclusion,headSha --jq '.conclusion + " " + .headSha' | grep -Fx 'success ac6b5eaee9dafe959855b69c10aa2526b9785a77'
           gh run download 52750477529 --repo "$GITHUB_REPOSITORY" --name smarttube-unsigned-candidates --dir unsigned
-          gh release download youtube-v33.07-firetv.3 --repo "$GITHUB_REPOSITORY" --pattern 'YouTube-33.07-firetv.3-universal.apk' --dir previous
-      - name: Verify matching certificate and sign installable test packages
+      - name: Sign and verify APKs with the newly authorized persistent signing key
         env:
-          FIRETV_KEYSTORE: ${{ runner.temp }}/smarttube-signing.jks
-          FIRETV_STOREPASS: ${{ secrets.FIRETV_STOREPASS }}
-          FIRETV_KEYPASS: ${{ secrets.FIRETV_KEYPASS }}
-          FIRETV_ALIAS: ${{ secrets.FIRETV_ALIAS }}
-          KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
+          SIGNING_BUNDLE: ${{ secrets.SMARTTUBE_SIGNING_BUNDLE }}
+          FIRETV_KEYSTORE: ${{ runner.temp }}/smarttube-signing.p12
+          SIGNING_CONFIG: ${{ runner.temp }}/smarttube-signing.env
+          EXPECTED_CERT: 553baef30fb9d4e1d0e2204f1ae5959bc8327988da1bd975cb2cdbfa54014d27
         run: |
           set -euo pipefail
-          for name in KEY_B64 FIRETV_ALIAS FIRETV_STOREPASS FIRETV_KEYPASS; do
-            if [ -z "${!name}" ]; then echo "Missing signing configuration: $name" >&2; exit 1; fi
-          done
           umask 077
-          printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
-          test -s "$FIRETV_KEYSTORE"
+          trap 'rm -f "$FIRETV_KEYSTORE" "$SIGNING_CONFIG"' EXIT
+          python3 - <<'PY'
+          import base64, json, os, pathlib, re
+          raw = os.environ.get("SIGNING_BUNDLE")
+          if not raw:
+              raise RuntimeError("Missing SMARTTUBE_SIGNING_BUNDLE")
+          data = json.loads(raw)
+          password = data["password"]
+          alias = data["alias"]
+          assert re.fullmatch("[a-f0-9]{64}", password) and alias == "smarttube"
+          pathlib.Path(os.environ["FIRETV_KEYSTORE"]).write_bytes(base64.b64decode(data["keystore_b64"], validate=True))
+          pathlib.Path(os.environ["SIGNING_CONFIG"]).write_text("export FIRETV_STOREPASS="+password+"\nexport FIRETV_KEYPASS="+password+"\nexport FIRETV_ALIAS="+alias+"\n")
+          print("::add-mask::"+password)
+          PY
+          unset SIGNING_BUNDLE
+          source "$SIGNING_CONFIG"
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          cert() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:' | sort; }
-          old_cert="$(cert previous/YouTube-33.07-firetv.3-universal.apk)"
-          test -n "$old_cert"
           for abi in arm64-v8a armeabi-v7a universal; do
             apk="$(find unsigned -name "*_$abi.apk" -print -quit)"
             test -f "$apk"
             dest="dist/YouTube-33.07-firetv.4-test-$abi.apk"
             bash TV-SeeYou/tools/sign.sh "$apk" "$dest"
-            test "$(cert "$dest")" = "$old_cert"
+            actual="$("$signer" verify --print-certs "$dest" | awk -F ': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')"
+            test "$actual" = "$EXPECTED_CERT"
             "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$dest" | grep "name='org.smarttube.stable' versionCode='2500' versionName='33.07-firetv.4'"
           done
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
-          printf '%s\n' 'Test candidate only. Android TV installation and basic D-pad smoke passed. Real account sign-in, playback and microphone verification pending. Certificate checked against previous release.' > dist/TEST-STATUS.txt
+          printf '%s\n' 'Candidato de teste. Compilação, instalação e navegação direcional básica em Android TV aprovadas. Login real, feed autenticado, reprodução e microfone no Fire TV ainda precisam ser validados. Nova assinatura autorizada, diferente da instalação anterior; se houver conflito, a desinstalação apagará dados locais.' > dist/TEST-STATUS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: smarttube-signed-test-candidate
           path: dist/
           if-no-files-found: error
+      - name: Publish explicitly labeled test release without replacing existing downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=youtube-v33.07-firetv.4-test
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Test release already exists; will not overwrite"; exit 1; fi
+          gh release create "$tag" dist/*.apk dist/SHA256SUMS.txt dist/TEST-STATUS.txt --repo "$GITHUB_REPOSITORY" --target ac6b5eaee9dafe959855b69c10aa2526b9785a77 --prerelease --latest=false --title "SmartTube 33.07-firetv.4 — TESTE" --notes-file dist/TEST-STATUS.txt
