@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
         status=text(BridgeService.status,20,0xff67d9d1);add(root,status,14);
         Config cfg=Config.load(this);
         add(root,text("Endereço HTTPS do serviço",15,0xffd2deeb),12);
-        endpoint=new EditText(this);endpoint.setSingleLine(true);endpoint.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);endpoint.setText(cfg.endpoint);endpoint.setHint("https://…execute-api…amazonaws.com");add(root,endpoint,0);
+        endpoint=new EditText(this);endpoint.setSingleLine(true);endpoint.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);endpoint.setText(cfg.endpoint);endpoint.setHint("https://seu-servico.onrender.com");add(root,endpoint,0);
         add(root,text("Token privado do aparelho",15,0xffd2deeb),10);
         token=new EditText(this);token.setSingleLine(true);token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setText(cfg.token);token.setHint("32 caracteres hexadecimais");add(root,token,0);
         LinearLayout actions=new LinearLayout(this);
@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
     }
     private void connect(){
         Config cfg=new Config(endpoint.getText().toString(),token.getText().toString());
-        if(!cfg.valid()){Toast.makeText(this,"Confira o endereço do API Gateway e o token de 32 caracteres.",Toast.LENGTH_LONG).show();return;}
+        if(!cfg.valid()){Toast.makeText(this,"Confira o endereço HTTPS do serviço e o token de 32 caracteres.",Toast.LENGTH_LONG).show();return;}
         if(BridgeService.running){Toast.makeText(this,"Desconecte antes de alterar a configuração.",Toast.LENGTH_SHORT).show();return;}
         cfg.save(this);
         try{Intent i=new Intent(this,BridgeService.class);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);}catch(RuntimeException e){Toast.makeText(this,"O Fire OS não permitiu iniciar o serviço.",Toast.LENGTH_LONG).show();return;}

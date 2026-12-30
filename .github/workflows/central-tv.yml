@@ -16,11 +16,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install relay test dependencies
+        run: pip install -r Central-TV/free-relay/requirements.txt
       - name: Test routing, authorization and relay protocol
         run: |
           python3 -m unittest discover -s Central-TV/tests -v
           python3 -m json.tool Central-TV/skill/pt-BR.json >/dev/null
-          python3 -m compileall -q Central-TV/backend
+          python3 -m compileall -q Central-TV/backend Central-TV/free-relay
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,7 +54,7 @@ jobs:
             umask 077
             printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
           fi
-          bash TV-SeeYou/tools/sign.sh Central-TV/app/build/outputs/apk/release/app-release-unsigned.apk dist/Central-TV-0.1.0.apk
+          bash TV-SeeYou/tools/sign.sh Central-TV/app/build/outputs/apk/release/app-release-unsigned.apk dist/Central-TV-0.1.1.apk
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
@@ -60,8 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view central-tv-v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view central-tv-v0.1.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create central-tv-v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Central da TV Bridge 0.1.0" --prerelease --notes "APK compilado e assinado. Requer implantação privada do relay AWS e configuração da skill Central da TV em português. Teste físico e vínculo real com Alexa pendentes. Não é um componente oficial da Amazon."
+            gh release create central-tv-v0.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Central da TV Bridge 0.1.1" --prerelease --notes "APK compilado e assinado. Compatível com relay gratuito Render e instalação AWS opcional. Requer configuração privada da skill Central da TV em português. Teste físico e vínculo real com Alexa pendentes. Não é um componente oficial da Amazon."
           fi

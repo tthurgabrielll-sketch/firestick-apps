@@ -15,7 +15,8 @@ final class Config {
             URI uri = URI.create(endpoint);
             String host = uri.getHost();
             return "https".equalsIgnoreCase(uri.getScheme()) && host != null
-                    && host.matches("[a-z0-9]+\\.execute-api\\.[a-z0-9-]+\\.amazonaws\\.com")
+                    && (host.matches("[a-z0-9]+\\.execute-api\\.[a-z0-9-]+\\.amazonaws\\.com")
+                        || host.matches("[a-z0-9-]+\\.onrender\\.com"))
                     && uri.getPort() == -1 && uri.getRawUserInfo() == null && uri.getRawQuery() == null
                     && uri.getRawFragment() == null && (uri.getRawPath()==null || uri.getRawPath().isEmpty())
                     && token.matches("[a-f0-9]{32}");
