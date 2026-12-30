@@ -5,7 +5,7 @@
   window.__webTvRemote=true;
   const SELECT='button,a[href],input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]:not([tabindex="-1"]),video[controls],iframe';
   const css='.webtv-focused{outline:3px solid #7df4ff!important;outline-offset:3px!important;scroll-margin-top:85px;scroll-margin-bottom:20px}html{scroll-behavior:auto!important}';
-  let focused=null, cache=null, lastMove=0, observer=null, initial=false;
+  let focused=null, cache=null, lastMove=0, observer=null, initial=false, consumedEnter=false;
   const doc=()=>document.documentElement;
   function viewport(){
     if(window.top!==window||!/Android/.test(navigator.userAgent))return;
@@ -132,15 +132,19 @@
       ev.preventDefault();ev.stopImmediatePropagation();
       const now=performance.now();if(ev.repeat&&now-lastMove<75)return;lastMove=now;move(direction);return;
     }
-    if((ev.key==='Enter'||ev.key==='Select')&&!ev.repeat){
-      if(!a){ev.preventDefault();focus(first());return;}
-      if(!textInput(a)&&a.matches('[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]')&&!a.matches('button,a[href],input,textarea,select,video,iframe')){
-        ev.preventDefault();ev.stopImmediatePropagation();a.click();
+    if(ev.key==='Enter'||ev.key==='Select'){
+      if(!a){ev.preventDefault();consumedEnter=true;focus(first());return;}
+      // Some Fire OS WebViews report D-pad OK as Enter without generating a DOM click.
+      // Activate semantic controls once for the genuine key event and prevent duplicate native activation.
+      if(!textInput(a)&&!a.matches('video,iframe')&&a.matches('button,a[href],input,[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]')){
+        ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=true;
+        if(!ev.repeat)a.click();
       }
-      // Actual HTML buttons/links get the browser's trusted Enter activation.
     }
   },true);
-  document.addEventListener('keyup',ev=>{if((ev.key==='Enter'||ev.key==='Select')&&ev.repeat)ev.preventDefault();},true);
+  document.addEventListener('keyup',ev=>{
+    if((ev.key==='Enter'||ev.key==='Select')&&consumedEnter){ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=false;}
+  },true);
   window.__webtvBack=function(){
     if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return true;}
     const m=modal();if(!m)return false;
