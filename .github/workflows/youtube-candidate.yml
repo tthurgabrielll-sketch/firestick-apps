@@ -52,7 +52,7 @@ jobs:
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
           fi
-          echo no | avdmanager create avd -n smarttube_tv -k "system-images;android-30;android-tv;x86" --force
+          echo "SMARTTUBE_TV_IMAGE=system-images;android-30;android-tv;x86" >> "$GITHUB_ENV"
       - run: find upstream -name gradle-wrapper.jar -type f -delete
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -73,7 +73,16 @@ jobs:
           apk="$(find upstream/smarttubetv/build/outputs/apk/ststable/release/ -name '*_x86.apk' -print -quit)"
           test -f "$apk"
           bash TV-SeeYou/tools/sign.sh "$apk" evidence/smoke-test-only.apk
+          export ANDROID_USER_HOME="$RUNNER_TEMP/smarttube-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd -n smarttube_tv -k "${SMARTTUBE_TV_IMAGE:?missing Android TV image}" -p "$ANDROID_AVD_HOME/smarttube_tv.avd" --force
+          ls -la "$ANDROID_AVD_HOME"
+          test -f "$ANDROID_AVD_HOME/smarttube_tv.ini"
+          test -f "$ANDROID_AVD_HOME/smarttube_tv.avd/config.ini"
           emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -list-avds | tee evidence/avds.txt
+          grep -qx smarttube_tv evidence/avds.txt
           accel=off
           if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=auto; fi
           adb start-server
