@@ -1,0 +1,112 @@
+name: SmartTube Fire TV — compile and test candidate
+on:
+  push:
+    branches: [smarttube-firetv-4-testes]
+    paths: ['SmartTube/**','.github/workflows/youtube-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: yuliskov/SmartTube
+          ref: a4e27f4b4b3883a6a0ecb91528cf3b899584708a
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - name: Validate overlay resources and apply
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('SmartTube/overlay').rglob('*.xml'):
+              ET.parse(p)
+          for d in ('layout','layout-ldrtl'):
+              p = Path('SmartTube/overlay/smarttubetv/src/main/res')/d/'lb_title_view.xml'
+              assert p.read_text().count('android:id="@+id/firetv_voice_orb"') == 1
+          PY
+          python3 SmartTube/apply-overlay.py upstream
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - name: Install build and emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libnss3 libx11-6 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6 libxkbcommon0 libgl1 libegl1 libgbm1
+          sdkmanager "platforms;android-34" "build-tools;30.0.3" "ndk;21.0.6113669" "emulator"
+          sdkmanager "system-images;android-30;android-tv;x86"
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          echo no | avdmanager create avd -n smarttube_tv -k "system-images;android-30;android-tv;x86" --force
+      - run: find upstream -name gradle-wrapper.jar -type f -delete
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '7.5'
+      - name: Assemble release candidates (not functional verification)
+        working-directory: upstream
+        run: gradle --no-daemon :smarttubetv:assembleStstableRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smarttube-unsigned-candidates
+          path: upstream/smarttubetv/build/outputs/apk/ststable/release/*.apk
+          if-no-files-found: error
+      - name: Android TV installation and directional smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          apk="$(find upstream/smarttubetv/build/outputs/apk/ststable/release/ -name '*_x86.apk' -print -quit)"
+          test -f "$apk"
+          bash TV-SeeYou/tools/sign.sh "$apk" evidence/smoke-test-only.apk
+          emulator="$ANDROID_HOME/emulator/emulator"
+          accel=off
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=auto; fi
+          adb start-server
+          "$emulator" -avd smarttube_tv -port 5556 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel "$accel" -cores 2 -memory 2048 > evidence/emulator.log 2>&1 &
+          pid=$!
+          deadline=$((SECONDS+600))
+          until [ "$(timeout 8 adb -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = "1" ]; do
+            kill -0 "$pid" || { cat evidence/emulator.log; exit 1; }
+            [ "$SECONDS" -lt "$deadline" ] || { tail -100 evidence/emulator.log; exit 124; }
+            sleep 10
+          done
+          adb -s emulator-5556 shell pm list features | grep android.software.leanback
+          adb -s emulator-5556 install evidence/smoke-test-only.apk
+          adb -s emulator-5556 shell am start -W -n org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity
+          sleep 20
+          adb -s emulator-5556 shell input keyevent KEYCODE_DPAD_DOWN KEYCODE_DPAD_RIGHT KEYCODE_DPAD_UP KEYCODE_DPAD_LEFT KEYCODE_DPAD_CENTER
+          sleep 3
+          adb -s emulator-5556 shell dumpsys activity activities > evidence/activities.txt
+          grep -q 'org.smarttube.stable' evidence/activities.txt
+          adb -s emulator-5556 shell uiautomator dump /sdcard/window.xml
+          adb -s emulator-5556 pull /sdcard/window.xml evidence/window.xml
+          adb -s emulator-5556 exec-out screencap -p > evidence/screen.png
+          # Smoke only: real account login, voice and playback require separate validation.
+      - name: Collect diagnostic logs
+        if: always()
+        run: |
+          mkdir -p evidence
+          timeout 15 adb -s emulator-5556 logcat -d > evidence/logcat.txt 2>&1 || true
+          timeout 10 adb -s emulator-5556 emu kill || true
+          rm -f evidence/smoke-test-only.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smarttube-tv-smoke-evidence
+          path: evidence/
+          if-no-files-found: warn

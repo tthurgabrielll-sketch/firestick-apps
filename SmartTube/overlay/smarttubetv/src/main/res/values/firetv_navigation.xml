@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firetv_voice_search">Voice search</string>
+    <string name="firetv_sign_in">Sign in or manage account</string>
+    <string name="firetv_voice_unavailable">Voice search is not available on this device. Use the search field.</string>
+</resources>
