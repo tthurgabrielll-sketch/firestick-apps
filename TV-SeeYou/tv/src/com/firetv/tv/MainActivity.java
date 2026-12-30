@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
   super.onCreate(b);
   UiModeManager m=(UiModeManager)getSystemService(UI_MODE_SERVICE);
   tv=(m!=null&&m.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION)||getPackageManager().hasSystemFeature("android.software.leanback")||!getPackageManager().hasSystemFeature("android.hardware.touchscreen");
-  if(tv)Ui.setup(this);else{getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);}
+  if(tv){setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);Ui.setup(this);}else{getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);}
   panel=new FrameLayout(this);panel.setBackgroundColor(0xff101722);setContentView(panel);
   web=new WebView(this);web.setBackgroundColor(0xff101722);web.setFocusable(true);web.setFocusableInTouchMode(true);
   panel.addView(web,new FrameLayout.LayoutParams(-1,-1));
@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
   if(b==null||web.restoreState(b)==null)web.loadUrl(HOME);
   web.requestFocus();if(b==null){if(!handleCentral(getIntent()))handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.TV));}else{pendingVoice=b.getString("voiceQuery","");pendingTune=b.getBoolean("voiceTune",false);}
  }
+ private void installRemote(WebView v){if(!compatEarly&&!compat.isEmpty())v.evaluateJavascript(compat,null);if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);}
  private WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  private void configure(){
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -78,7 +79,8 @@ public class MainActivity extends Activity {
     else blocked.incrementAndGet();return true;
    }
    @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;backBusy=false;remoteBusy=false;selectBusy=false;pendingOk=false;queuedDirection=null;loading=true;hideError();if(!compatEarly&&local(u)&&!compat.isEmpty())v.evaluateJavascript(compat,null);}
-   @Override public void onPageFinished(WebView v,String u){if(!local(v.getUrl()))return;loading=false;if(local(v.getUrl())){if(!compatEarly&&!compat.isEmpty())v.evaluateJavascript(compat,null);if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);else if(!pendingSelection.isEmpty()&&SystemClock.elapsedRealtime()<selectionDeadline){final String q=pendingSelection;final int gen=pageGeneration,token=voiceGeneration;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}}}
+   @Override public void onPageCommitVisible(WebView v,String u){if(local(u)){installRemote(v);}}
+   @Override public void onPageFinished(WebView v,String u){if(!local(u)&&!local(v.getUrl()))return;loading=false;if(local(u)||local(v.getUrl())){installRemote(v);if(!pendingVoice.isEmpty())searchPage(0);else if(!pendingSelection.isEmpty()&&SystemClock.elapsedRealtime()<selectionDeadline){final String q=pendingSelection;final int gen=pageGeneration,token=voiceGeneration;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}}}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();say("Conexão insegura bloqueada");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){loading=false;showError(r.getUrl().toString(),"Não foi possível conectar ao SeeYou.");}}
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){if(r.isForMainFrame()&&e.getStatusCode()>=500){loading=false;showError(r.getUrl().toString(),"O servidor do SeeYou não respondeu.");}}

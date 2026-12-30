@@ -277,7 +277,7 @@
     const p=center(r),hit=document.elementFromPoint(p.x,p.y);
     if(!hit||!(e===hit||e.contains(hit)||hit.contains(e)))return null;
     queueSave(true);
-    if((c.modal||inMenu(e))&&!editable(e)&&typeof e.click==='function'){
+    if((c.modal||inMenu(e)||label(e)==='continuar com acesso free')&&!editable(e)&&typeof e.click==='function'){
       if(c.modal)clickUntil=Date.now()+350;
       e.click();return {clicked:true};
     }

@@ -74,7 +74,18 @@ jobs:
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           image="${SEEYOU_TV_IMAGE:?missing Android TV image}"
-          printf 'no\n' | avdmanager create avd -n seeyou_tv -k "$image" -p "$ANDROID_AVD_HOME/seeyou_tv.avd" --force
+          avdmanager list device | tee test-evidence/avd-devices.txt
+          device=()
+          if grep -q '"tv_720p"' test-evidence/avd-devices.txt; then device=(--device tv_720p); elif grep -q '"tv_1080p"' test-evidence/avd-devices.txt; then device=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd -n seeyou_tv -k "$image" -p "$ANDROID_AVD_HOME/seeyou_tv.avd" --force "${device[@]}"
+          python3 - "$ANDROID_AVD_HOME/seeyou_tv.avd/config.ini" <<'PY'
+          import sys
+          p=sys.argv[1]
+          config=open(p).read().splitlines()
+          overrides={'hw.lcd.width':'1280','hw.lcd.height':'720','hw.lcd.density':'160','hw.initialOrientation':'landscape','skin.name':'1280x720','skin.path':'1280x720'}
+          config=[l for l in config if l.split('=',1)[0].strip() not in overrides]
+          open(p,'w').write('\n'.join(config+[f'{k}={v}' for k,v in overrides.items()])+'\n')
+          PY
           ls -la "$ANDROID_AVD_HOME"
           test -f "$ANDROID_AVD_HOME/seeyou_tv.ini"
           test -f "$ANDROID_AVD_HOME/seeyou_tv.avd/config.ini"
@@ -108,10 +119,8 @@ jobs:
             sleep 10
           done
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
-          adb -s emulator-5554 shell wm size 1920x1080
-          adb -s emulator-5554 shell wm density 160
-          adb -s emulator-5554 shell settings put system accelerometer_rotation 0
-          adb -s emulator-5554 shell settings put system user_rotation 0
+          adb -s emulator-5554 shell wm size reset
+          adb -s emulator-5554 shell wm density reset
           adb -s emulator-5554 shell wm size
           adb -s emulator-5554 shell pm list features >test-evidence/features.txt
           grep -q android.software.leanback test-evidence/features.txt
@@ -142,6 +151,44 @@ jobs:
           name: tv-unsigned-for-signing
           path: TV-SeeYou/tv/build/outputs/apk/release/tv-release-unsigned.apk
           if-no-files-found: error
+  internet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: StevenBlack/hosts
+          ref: 0097ddebeced34b7fbd7bebf014116606ad800b8
+          path: filter-source
+          persist-credentials: false
+          sparse-checkout: |
+            hosts
+            license.txt
+          sparse-checkout-cone-mode: false
+      - run: python3 Radio-Internet/tools/import-hosts.py filter-source Radio-Internet/internet/assets
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check redirect policy and real Chromium popup tests
+        run: |
+          mkdir -p /tmp/firetv-check
+          javac -d /tmp/firetv-check Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
+          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+          node Radio-Internet/tests/page-shield-browser.js
       - name: Compile Internet after protection checks
         working-directory: Radio-Internet
         run: gradle --no-daemon :internet:assembleRelease

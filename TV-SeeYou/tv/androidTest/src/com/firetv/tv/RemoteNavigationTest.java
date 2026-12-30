@@ -83,6 +83,17 @@ public class RemoteNavigationTest {
                 assertNotNull(w);w.stopLoading();
                 w.loadDataWithBaseURL("https://seeyou.tube/remote-fixture",fixture,"text/html","UTF-8",null);
             });
+            waitFor(a,"document.readyState==='complete'&&location.pathname==='/remote-fixture'",20);
+            // Inject the exact APK asset into the artificial fixture if the WebView
+            // does not dispatch the usual commit callback for loadDataWithBaseURL.
+            // The live test separately validates production automatic injection.
+            if(!"true".equals(js(a,"!!window.__tvRemote"))){
+                try(InputStream in=instrumentation.getTargetContext().getAssets().open("navigation.js")){
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                    byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
+                    js(a,new String(out.toByteArray(),StandardCharsets.UTF_8));
+                }
+            }
             waitFor(a,"!!window.__tvRemote && !!document.querySelector('[data-firetv-menu]')",25);
             waitFor(a,"document.getElementById('bottomNav').getBoundingClientRect().top < 12",5);
             js(a,"document.getElementById('r0').focus()");
