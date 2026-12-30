@@ -12,7 +12,14 @@ check(src.includes('setNextFocusDownId(web.getId())'),'Toolbar remote focus goes
 check(src.includes('web.clearCache(true)'),'Supported cache clearing API');
 check(!/removeAllCookies\(|removeSessionCookies\(|deleteAllData\(|clearFormData\(|clearApplicationUserData\(/.test(src+storage),'No session or preference deletion');
 check(src.includes('!document.querySelector(\'iframe\')')&&src.includes('!m.paused && !m.ended'),'Defer when video or embedded player active');
-check(src.includes('LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT'),'Cache pressure mode');
+check(src.includes('setCacheMode(WebSettings.LOAD_DEFAULT)')&&!src.includes('LOAD_NO_CACHE'),'Cache not bypassed during pressure');
 check(storage.includes('new File(base,"internet-tmp")'),'Temporary cleanup scoped to app scratch');
-check(src.includes('handler.postDelayed(this,30000L)'),'Periodic storage scan');
+check(src.includes('handler.postDelayed(this,browsing?90000L:30000L)'),'Storage checks less frequent while browsing');
+check(src.includes('fullscreenCursor=new CursorLayer(MainActivity.this,true)'),'Independent fullscreen cursor rendered');
+check(src.includes('videoFrame.addView(fullscreenCursor'),'Cursor on top of custom player');
+check(src.includes('moveFullscreenPointer(key,e.getRepeatCount())')&&src.includes('clickFullscreenPointer()'),'Remote directional and OK routes in fullscreen');
+check(src.includes('target.dispatchTouchEvent(down)')&&src.includes('target.dispatchTouchEvent(up)'),'Fullscreen pointer dispatches touch to actual custom view');
+check(src.includes('playerDocumentStart=true')&&src.includes('fullscreenJs+"();"'),'Playback gesture listener injected in frames');
+check(src.includes('fullscreenContent=null;fullscreenCursor=null'),'Fullscreen resources detached on exit');
+check(src.includes('remoteFilters!=null&&!browsing'),'Background list download avoids active browsing');
 console.log(n+' UI and storage invariants passed');

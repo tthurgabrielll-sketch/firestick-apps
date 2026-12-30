@@ -51,8 +51,12 @@
   }
   style();
   document.addEventListener('DOMContentLoaded',style,{once:true});
+  // CSS rules keep applying to new DOM automatically. Stop observing once the sheet exists.
   try {
-    const mo=new MutationObserver(style); mo.observe(document,{childList:true,subtree:true});
+    if(!document.getElementById('__internetGuardCSS')){
+      const mo=new MutationObserver(()=>{style();if(document.getElementById('__internetGuardCSS'))mo.disconnect();});
+      mo.observe(document,{childList:true,subtree:true});
+    }
   } catch (_) {}
   // Filter known advertising requests before the network, including fetch.
   const originalFetch=window.fetch;
@@ -104,7 +108,8 @@
   if (youtube) {
     // Register before page scripts when document-start injection is supported.
     const parse=JSON.parse;
-    JSON.parse=function(){const value=parse.apply(this,arguments); return clean(value);};
+    const hasAdFields=/"(?:adPlacements|playerAds|adSlots|adBreakHeartbeatParams|adBreakParams|adSignalsInfo|adSafetyReason|adSlotRenderer|displayAdRenderer|promotedSparklesWebRenderer|compactPromotedVideoRenderer|inFeedAdLayoutRenderer|promotedVideoRenderer|playerLegacyDesktopWatchAdsRenderer)"\s*:/;
+    JSON.parse=function(){const value=parse.apply(this,arguments); return typeof arguments[0]==='string'&&!hasAdFields.test(arguments[0])?value:clean(value);};
     ['ytInitialPlayerResponse','ytInitialData'].forEach(key=>{
       try {
         let current=clean(window[key]);

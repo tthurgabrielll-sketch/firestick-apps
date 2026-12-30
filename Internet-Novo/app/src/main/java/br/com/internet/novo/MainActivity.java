@@ -54,10 +54,13 @@ public final class MainActivity extends Activity {
     private TextView status, currentHost;
     private ProgressBar loading;
     private WebView web;
-    private CursorLayer cursor;
+    private CursorLayer cursor,fullscreenCursor;
+    private View fullscreenContent;
+    private float fullscreenX=-1,fullscreenY=-1;
+    private boolean playerDocumentStart;
     private View firstCard, homeButton, webProtection, browserSearch, browserRefresh, browserFullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
-    private volatile String lastAllowed="";
+    private volatile String lastAllowed="",lastAllowedHost="";
     private String expected="", guardJs="", cosmeticJs="", fullscreenJs="";
     private RemoteFilterStore remoteFilters;
     private long lastOkAt=-1L;
@@ -73,8 +76,8 @@ public final class MainActivity extends Activity {
     private final Runnable cacheTask=new Runnable(){public void run(){
         if(destroyed)return;
         requestStorageScan();
-        if(remoteFilters!=null)remoteFilters.refresh(false);
-        handler.postDelayed(this,30000L);
+        if(remoteFilters!=null&&!browsing)remoteFilters.refresh(false);
+        handler.postDelayed(this,browsing?90000L:30000L);
     }};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -95,6 +98,7 @@ public final class MainActivity extends Activity {
         // Separate scripts so a syntax or feature failure in one cannot disable the other.
         if(!cosmeticJs.isEmpty()&&(!cosmeticDocumentStart||finished))target.evaluateJavascript(cosmeticJs,null);
         if(!documentStart&&!guardJs.isEmpty())target.evaluateJavascript(guardJs,null);
+        if(!playerDocumentStart&&!fullscreenJs.isEmpty())target.evaluateJavascript(fullscreenJs+"();",null);
     }
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(
         View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
@@ -246,7 +250,7 @@ public final class MainActivity extends Activity {
     private void createWeb(){
         web=new WebView(this);web.setId(View.generateViewId());web.setBackgroundColor(BG);
         web.setFocusable(true);web.setFocusableInTouchMode(true);webFrame.addView(web,new FrameLayout.LayoutParams(-1,-1));
-        cursor=new CursorLayer(this);cursor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cursor=new CursorLayer(this,false);cursor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         webFrame.addView(cursor,new FrameLayout.LayoutParams(-1,-1));cursor.setVisibility(View.GONE);
         web.setOnFocusChangeListener((v,hasFocus)->{if(cursor!=null){cursor.setVisibility(hasFocus&&browsing?View.VISIBLE:View.GONE);cursor.invalidate();}});
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
@@ -255,10 +259,15 @@ public final class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(false);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
         s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
-        s.setCacheMode(storagePressure?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        documentStart=false;cosmeticDocumentStart=false;
+        documentStart=false;cosmeticDocumentStart=false;playerDocumentStart=false;
+        try{
+            if(!fullscreenJs.isEmpty()&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                WebViewCompat.addDocumentStartJavaScript(web,fullscreenJs+"();",Collections.singleton("*"));playerDocumentStart=true;
+            }
+        }catch(RuntimeException ignored){}
         try{
             if(!cosmeticJs.isEmpty()&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
                 WebViewCompat.addDocumentStartJavaScript(web,cosmeticJs,Collections.singleton("*"));cosmeticDocumentStart=true;
@@ -290,7 +299,7 @@ public final class MainActivity extends Activity {
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
-                lastAllowed=url;expected="";lastOkAt=-1L;updateHost(url);loading.setVisibility(View.VISIBLE);
+                lastAllowed=url;lastAllowedHost=Protection.host(url);expected="";lastOkAt=-1L;updateHost(url);loading.setVisibility(View.VISIBLE);
                 injectProtectionFallback(v,false);
             }
             @Override public void onPageFinished(WebView v,String url){
@@ -327,9 +336,12 @@ public final class MainActivity extends Activity {
             @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result){result.cancel();return true;}
             @Override public void onShowCustomView(View view,CustomViewCallback cb){
                 if(videoFrame!=null){cb.onCustomViewHidden();return;}
-                fullscreenCallback=cb;videoFrame=new FrameLayout(MainActivity.this);videoFrame.setBackgroundColor(Color.BLACK);
+                fullscreenCallback=cb;fullscreenContent=view;lastOkAt=-1L;fullscreenX=-1;fullscreenY=-1;
+                videoFrame=new FrameLayout(MainActivity.this);videoFrame.setBackgroundColor(Color.BLACK);
                 root.addView(videoFrame,new FrameLayout.LayoutParams(-1,-1));videoFrame.addView(view,new FrameLayout.LayoutParams(-1,-1));
-                browser.setVisibility(View.GONE);view.setFocusableInTouchMode(true);view.requestFocus();immersive();
+                fullscreenCursor=new CursorLayer(MainActivity.this,true);fullscreenCursor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                videoFrame.addView(fullscreenCursor,new FrameLayout.LayoutParams(-1,-1));
+                browser.setVisibility(View.GONE);view.setFocusableInTouchMode(true);view.requestFocus();fullscreenCursor.bringToFront();immersive();
             }
             @Override public void onHideCustomView(){exitVideo();}
         });
@@ -346,7 +358,8 @@ public final class MainActivity extends Activity {
     }
     private boolean communityBlocked(String url){
         // Community lists supplement the local filters on external domains, without a system-wide DNS or proxy.
-        return remoteFilters!=null&&!Protection.sameSite(lastAllowed,url)&&remoteFilters.blocks(url);
+        String host=Protection.host(url);
+        return remoteFilters!=null&&!Protection.sameSiteHosts(lastAllowedHost,host)&&remoteFilters.blocksHost(host);
     }
     private WebResourceResponse intercept(String url,boolean subresource){
         if(!Protection.blockResource(url)&&!(subresource&&communityBlocked(url)))return null;
@@ -372,7 +385,7 @@ public final class MainActivity extends Activity {
     private void openDirect(String url){
         if(!Protection.isHttps(url)||Protection.blockResource(url)){notice("Endereço não permitido");return;}
         hideKeyboard();boolean entering=!browsing;browsing=true;
-        firstLoad=entering;lastOkAt=-1L;lastAllowed=url;expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
+        firstLoad=entering;lastOkAt=-1L;lastAllowed=url;lastAllowedHost=Protection.host(url);expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
         web.onResume();web.stopLoading();if(entering){pointerX=-1;pointerY=-1;}
         updateHost(url);web.loadUrl(url);focusPage();
     }
@@ -381,12 +394,12 @@ public final class MainActivity extends Activity {
     }
     private void focusPage(){if(web!=null&&browsing){web.requestFocus();cursor.setVisibility(View.VISIBLE);cursor.invalidate();}}
     private void showHome(boolean stop){
-        exitVideo();hideKeyboard();lastOkAt=-1L;browsing=false;expected="";lastAllowed="";confirmPending=false;
+        exitVideo();hideKeyboard();lastOkAt=-1L;browsing=false;expected="";lastAllowed="";lastAllowedHost="";confirmPending=false;
         if(web!=null&&stop){web.stopLoading();web.loadUrl("about:blank");web.clearHistory();web.onPause();}
-        if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();maybeCleanStorage();requestStorageScan();
+        if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();maybeCleanStorage();requestStorageScan();if(remoteFilters!=null)remoteFilters.refresh(false);
     }
     private void exitVideo(){
-        if(videoFrame==null)return;root.removeView(videoFrame);videoFrame=null;
+        if(videoFrame==null)return;root.removeView(videoFrame);videoFrame=null;fullscreenContent=null;fullscreenCursor=null;lastOkAt=-1L;
         WebChromeClient.CustomViewCallback cb=fullscreenCallback;fullscreenCallback=null;if(cb!=null)cb.onCustomViewHidden();
         if(browsing){browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);focusPage();}immersive();maybeCleanStorage();
     }
@@ -415,7 +428,15 @@ public final class MainActivity extends Activity {
                 else showProtection();
             }return true;
         }
-        if(videoFrame!=null)return super.dispatchKeyEvent(e);
+        if(videoFrame!=null){
+            if(key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT){
+                if(down)moveFullscreenPointer(key,e.getRepeatCount());return true;
+            }
+            if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER){
+                if(down&&e.getRepeatCount()==0)clickFullscreenPointer();return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         if(browsing&&web!=null&&web.hasFocus()){
             if(key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT){
                 if(down)movePointer(key,e.getRepeatCount());return true;
@@ -450,7 +471,16 @@ public final class MainActivity extends Activity {
     private void confirmPointer(){
         if(web==null||!browsing)return;initPointer();long now=SystemClock.uptimeMillis();
         if(RemoteGesture.isDoublePress(lastOkAt,now,lastOkX,lastOkY,pointerX,pointerY,dp(10),lastAllowed.equals(lastOkPage))){
-            lastOkAt=-1L;requestPlayerFullscreen();return;
+            lastOkAt=-1L;
+            // Deliver a second genuine remote click to an independently injected frame.
+            // Its capture handler starts a detected paused video without toggling it back off.
+            // A delayed fallback handles video/iframe fullscreen when no native view appeared.
+            if(playerDocumentStart){
+                final WebView active=web;final String page=lastAllowed;
+                clickPointer();
+                handler.postDelayed(()->{if(browsing&&web==active&&videoFrame==null&&page.equals(lastAllowed))requestPlayerFullscreen();},140L);
+            }else requestPlayerFullscreen();
+            return;
         }
         lastOkAt=now;lastOkX=pointerX;lastOkY=pointerY;lastOkPage=lastAllowed;
         clickPointer();
@@ -460,13 +490,14 @@ public final class MainActivity extends Activity {
         final WebView current=web;final String page=lastAllowed;
         double fx=Math.max(0d,Math.min(1d,pointerX/web.getWidth()));
         double fy=Math.max(0d,Math.min(1d,pointerY/web.getHeight()));
-        // Only a visible video/player region under the cursor is eligible. No simulated play or ad skip.
+        // Standard play() only on a positively identified paused video after intentional double OK.
         String script=fullscreenJs+"("+Double.toString(fx)+","+Double.toString(fy)+");";
         web.evaluateJavascript(script,result->{
             if(!browsing||web!=current||!page.equals(lastAllowed)||videoFrame!=null)return;
             if(!"\"not-player\"".equals(result)&&result!=null&&
                 (result.contains("fullscreen-requested")||result.contains("fullscreen-active")||result.contains("player-fallback"))){
                 toolbar.setVisibility(View.GONE);focusPage();
+                current.post(()->{if(browsing&&web==current&&videoFrame==null){focusPage();cursor.invalidate();}});
             }
         });
     }
@@ -476,19 +507,54 @@ public final class MainActivity extends Activity {
         MotionEvent up=MotionEvent.obtain(t,t+35,MotionEvent.ACTION_UP,pointerX,pointerY,0);
         web.dispatchTouchEvent(down);web.dispatchTouchEvent(up);down.recycle();up.recycle();cursor.invalidate();
     }
+    private void initFullscreenPointer(){
+        if(videoFrame==null)return;
+        float w=videoFrame.getWidth(),h=videoFrame.getHeight();
+        if(w<1||h<1)return;
+        if(fullscreenX<0||fullscreenY<0){fullscreenX=w/2f;fullscreenY=h/2f;}
+        fullscreenX=Math.max(0,Math.min(w-1,fullscreenX));fullscreenY=Math.max(0,Math.min(h-1,fullscreenY));
+    }
+    private void moveFullscreenPointer(int key,int repeat){
+        if(videoFrame==null||fullscreenCursor==null)return;initFullscreenPointer();
+        float step=dp(Math.min(65,23+repeat*3));
+        if(key==KeyEvent.KEYCODE_DPAD_UP)fullscreenY-=step;
+        if(key==KeyEvent.KEYCODE_DPAD_DOWN)fullscreenY+=step;
+        if(key==KeyEvent.KEYCODE_DPAD_LEFT)fullscreenX-=step;
+        if(key==KeyEvent.KEYCODE_DPAD_RIGHT)fullscreenX+=step;
+        initFullscreenPointer();fullscreenCursor.setVisibility(View.VISIBLE);fullscreenCursor.invalidate();
+    }
+    private void clickFullscreenPointer(){
+        View target=fullscreenContent;if(target==null||videoFrame==null)return;initFullscreenPointer();
+        long t=SystemClock.uptimeMillis();
+        MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,fullscreenX,fullscreenY,0);
+        MotionEvent up=MotionEvent.obtain(t,t+35,MotionEvent.ACTION_UP,fullscreenX,fullscreenY,0);
+        boolean consumed=target.dispatchTouchEvent(down);consumed=target.dispatchTouchEvent(up)||consumed;
+        down.recycle();up.recycle();
+        if(!consumed&&fullscreenContent==target){
+            target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DPAD_CENTER));
+            target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER));
+        }
+        if(fullscreenCursor!=null)fullscreenCursor.invalidate();
+    }
     private final class CursorLayer extends View{
-        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);CursorLayer(Context c){super(c);setFocusable(false);setClickable(false);}
-        @Override public void onDraw(Canvas canvas){super.onDraw(canvas);if(!browsing||!web.hasFocus())return;initPointer();
-            p.setStyle(Paint.Style.FILL);p.setColor(0xaa06131b);canvas.drawCircle(pointerX,pointerY,dp(12),p);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(ACCENT);canvas.drawCircle(pointerX,pointerY,dp(10),p);
-            p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);canvas.drawCircle(pointerX,pointerY,dp(2.5f),p);}
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final boolean full;
+        CursorLayer(Context c,boolean full){super(c);this.full=full;setFocusable(false);setClickable(false);}
+        @Override public void onDraw(Canvas canvas){
+            super.onDraw(canvas);if(!browsing)return;
+            float x,y;if(full){if(videoFrame==null)return;initFullscreenPointer();x=fullscreenX;y=fullscreenY;}
+            else{if(web==null||!web.hasFocus())return;initPointer();x=pointerX;y=pointerY;}
+            if(x<0||y<0)return;
+            p.setStyle(Paint.Style.FILL);p.setColor(0xaa06131b);canvas.drawCircle(x,y,dp(12),p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(ACCENT);canvas.drawCircle(x,y,dp(10),p);
+            p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);canvas.drawCircle(x,y,dp(2.5f),p);
+        }
     }
     @Override public void onBackPressed(){
         if(videoFrame!=null){exitVideo();return;}
         if(browsing){
             if(toolbar.getVisibility()==View.GONE){toolbar.setVisibility(View.VISIBLE);lastOkAt=-1L;focusPage();return;}
             if(web.canGoBack()){WebBackForwardList list=web.copyBackForwardList();int i=list.getCurrentIndex()-1;
-                if(i>=0){String prior=list.getItemAtIndex(i).getUrl();if(Protection.isHttps(prior)&&!Protection.blockResource(prior)){expected=prior;lastAllowed=prior;web.goBack();focusPage();return;}}
+                if(i>=0){String prior=list.getItemAtIndex(i).getUrl();if(Protection.isHttps(prior)&&!Protection.blockResource(prior)){expected=prior;lastAllowed=prior;lastAllowedHost=Protection.host(prior);web.goBack();focusPage();return;}}
             }showHome(true);return;
         }super.onBackPressed();
     }
@@ -502,7 +568,7 @@ public final class MainActivity extends Activity {
                 boolean newPressure=StoragePolicy.cachePressure(storageTotal,storagePressure);
                 if(newPressure!=storagePressure){
                     storagePressure=newPressure;
-                    if(web!=null)web.getSettings().setCacheMode(storagePressure?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT);
+                    // Keep the normal browser cache during playback; clearing remains deferred to safe moments.
                 }
                 cleanupPending=StoragePolicy.shouldClean(storageTotal,lastCleanup,SystemClock.elapsedRealtime());
                 maybeCleanStorage();
@@ -538,7 +604,7 @@ public final class MainActivity extends Activity {
         return "Armazenamento"+(storageEstimated?" (estimativa)":"")+": "+used+" / 70 MB"+cache+
             "\nLimpeza automática do cache e temporários; cookies, sessões e preferências são preservados."+
             (cleanupPending?"\nLimpeza pendente até um momento seguro.":"")+
-            (storagePressure?"\nModo de economia ativo. Dados necessários podem superar 70 MB.":"");
+            (storagePressure?"\nLimite de armazenamento atingido. Limpeza no próximo momento seguro, sem alterar o cache durante reprodução.":"");
     }
     @Override protected void onStart(){super.onStart();handler.removeCallbacks(cacheTask);handler.post(cacheTask);}
     @Override protected void onStop(){handler.removeCallbacks(cacheTask);super.onStop();}

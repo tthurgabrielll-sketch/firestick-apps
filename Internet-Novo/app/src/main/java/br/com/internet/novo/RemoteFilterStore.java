@@ -65,12 +65,13 @@ final class RemoteFilterStore {
             try(InputStream in=c.getInputStream()){return b.append(in);}
         }finally{c.disconnect();}
     }
-    boolean blocks(String url){
-        String h=Protection.host(url);
+    private static final String[] CORE={"google.com","google.com.br","youtube.com","youtube-nocookie.com","googlevideo.com","ytimg.com","gstatic.com","recaptcha.net","hcaptcha.com","challenges.cloudflare.com"};
+    boolean blocksHost(String h){
+        RemoteRuleSet rules=snapshot;if(rules.count()==0)return false;
         // Community rules are supplementary; do not use them to disable core sign-in, video CDN or challenge services.
-        for(String core:new String[]{"google.com","google.com.br","youtube.com","youtube-nocookie.com","googlevideo.com","ytimg.com","gstatic.com","recaptcha.net","hcaptcha.com","challenges.cloudflare.com"})
+        for(String core:CORE)
             if(Protection.domain(h,core))return false;
-        return snapshot.blocks(h);
+        return rules.blocks(h);
     }
     String status(){
         RemoteRuleSet current=snapshot;

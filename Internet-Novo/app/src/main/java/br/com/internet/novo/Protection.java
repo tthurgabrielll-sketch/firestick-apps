@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Stateless network and top-level navigation rules. No playback speed or skipping. */
 public final class Protection {
@@ -34,11 +35,24 @@ public final class Protection {
         "adforgames.com","adtrue.com","adxpansion.com","adtelligent.com","adplugg.com","adnami.io",
         "adf.ly","shorte.st","linkbucks.com","popmyads.com","popunder.net","push.house"
     ));
+    private static final Pattern CHILL_LABEL=Pattern.compile("(?:chill-?bet(?:[0-9]+|-(?:br|promo|ads|affiliate|affiliates|bonus|casino|oficial)|affiliates|partners)?|(?:ads|promo|affiliate|afiliados)-chill-?bet)");
+    private static final Pattern CHILL_CREATIVE=Pattern.compile(".*(?:/|^)(?:[^/]*[-_])?chill[-_]?bet(?:[-_](?:ad|ads|banner|bonus|promo|popup|qr|qrcode|affiliate|creative)(?:[-_][a-z0-9]+)*)?\\.(?:js|png|jpe?g|webp|gif|svg|html|mp4)$");
+    private static final Pattern CHILL_FOLDER=Pattern.compile(".*(?:/|^)(?:ads|advertising|creatives|banners|popups|affiliates)/chill[-_]?bet(?:/.*|$)");
+    private static final Pattern GAMBLING_TLD=Pattern.compile(".*(?:^|\\.)(?:bet|casino)(?:\\.br)?$");
+    private static final Pattern GAMBLING_LABEL=Pattern.compile("(?:bet|bets|betting|sportsbet|sportsbook|casino|casinos|cassino|cassinos|aposta|apostas|igaming|bet[0-9]+|[0-9]+x?bet|betano|betnacional|sportingbet|superbet|pixbet|betfair|betsson|betway|kto|esportivabet|novibet|brabet|betfast|betesporte)");
+    private static final Pattern ADFORMAT_QUERY=Pattern.compile("(^|.*&)adformat=[^&]+(&.*|$)");
+    private static final Pattern IS_AD_QUERY=Pattern.compile("(^|.*&)is_ad=1(&.*|$)");
+    private static final Pattern AD_PATH=Pattern.compile(".*(?:/|^)(?:popunder|popunders|pop-under|adserver|adscript|adservice|advertisement|adclick|adredirect|ad-redirect)(?:[./_-].*|$)");
+    private static final Pattern AD_FILE_PATH=Pattern.compile(".*(?:/|^)(?:advertising|ads|adverts|bannerads)/(?:.*\\.(?:js|gif|png|html|php))(?:$)");
+    private static String normalizeHost(String h){
+        if(h==null)return "";
+        h=h.toLowerCase(Locale.ROOT);return h.endsWith(".")?h.substring(0,h.length()-1):h;
+    }
     public static String host(String url) {
-        try { String h = URI.create(url).getHost(); return h == null ? "" : h.toLowerCase(Locale.ROOT).replaceFirst("\\.$",""); }
+        try { return normalizeHost(URI.create(url).getHost()); }
         catch (Exception e) { return ""; }
     }
-    static boolean domain(String host, String base) { return host.equals(base) || host.endsWith("." + base); }
+    static boolean domain(String host, String base) { int start=host.length()-base.length();return start>=0&&host.endsWith(base)&&(start==0||host.charAt(start-1)=='.'); }
     public static boolean isHttps(String url) {
         try { URI u=URI.create(url); return "https".equalsIgnoreCase(u.getScheme()) && u.getHost()!=null && u.getRawUserInfo()==null; }
         catch (Exception e) { return false; }
@@ -47,38 +61,41 @@ public final class Protection {
     /** Brand-label match, not a substring match in arbitrary editorial URLs. */
     static boolean isChillbetHost(String host) {
         if(host==null)return false;
-        for(String label:host.toLowerCase(Locale.ROOT).replaceFirst("\\.$","").split("\\."))
-            if(label.matches("(?:chill-?bet(?:[0-9]+|-(?:br|promo|ads|affiliate|affiliates|bonus|casino|oficial)|affiliates|partners)?|(?:ads|promo|affiliate|afiliados)-chill-?bet)"))return true;
+        for(String label:normalizeHost(host).split("\\."))
+            if(CHILL_LABEL.matcher(label).matches())return true;
         return false;
     }
     /** Explicitly branded advertising assets, not news articles or ordinary video URLs. */
     static boolean isChillbetCreative(String path) {
-        return path.matches(".*(?:/|^)(?:[^/]*[-_])?chill[-_]?bet(?:[-_](?:ad|ads|banner|bonus|promo|popup|qr|qrcode|affiliate|creative)(?:[-_][a-z0-9]+)*)?\\.(?:js|png|jpe?g|webp|gif|svg|html|mp4)$")
-            || path.matches(".*(?:/|^)(?:ads|advertising|creatives|banners|popups|affiliates)/chill[-_]?bet(?:/.*|$)");
+        return CHILL_CREATIVE.matcher(path).matches()
+            || CHILL_FOLDER.matcher(path).matches();
     }
     /** Explicit gambling destinations: domain labels and gaming-specific TLDs, never arbitrary "bet" substrings. */
     public static boolean isGamblingHost(String host) {
         if(host==null)return false;
-        String h=host.toLowerCase(Locale.ROOT).replaceFirst("\\.$","");
-        if(isChillbetHost(h))return true;
-        if(h.matches(".*(?:^|\\.)(?:bet|casino)(?:\\.br)?$"))return true;
+        String h=normalizeHost(host);
+        if(h.contains("chill")&&isChillbetHost(h))return true;
+        if(GAMBLING_TLD.matcher(h).matches())return true;
         for(String label:h.split("\\.")){
-            if(label.matches("(?:bet|bets|betting|sportsbet|sportsbook|casino|casinos|cassino|cassinos|aposta|apostas|igaming|bet[0-9]+|[0-9]+x?bet|betano|betnacional|sportingbet|superbet|pixbet|betfair|betsson|betway|kto|esportivabet|novibet|brabet|betfast|betesporte)"))return true;
+            if(GAMBLING_LABEL.matcher(label).matches())return true;
         }
         return false;
     }
     public static boolean blockResource(String url) {
         if (url == null) return false;
-        String h=host(url);
-        if (h.isEmpty()) return false;
-        if (isGamblingHost(h)) return true;
-        for (String rule : AD_HOSTS) if (domain(h,rule)) return true;
-        if (h.startsWith("ads.") || h.startsWith("adserver.") || h.startsWith("popunder.") || h.startsWith("adclick.") || h.startsWith("adtrack.")) return true;
         try {
             URI u=URI.create(url);
+            String h=normalizeHost(u.getHost());
+            if(h.isEmpty())return false;
+            if(isGamblingHost(h))return true;
+            // Lookup only host suffixes, rather than iterating over every known ad domain.
+            for(String part=h;!part.isEmpty();){
+                if(AD_HOSTS.contains(part))return true;
+                int dot=part.indexOf('.');if(dot<0)break;part=part.substring(dot+1);
+            }
+            if(h.startsWith("ads.")||h.startsWith("adserver.")||h.startsWith("popunder.")||h.startsWith("adclick.")||h.startsWith("adtrack."))return true;
             String p=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
-            if(isChillbetCreative(p))return true;
-            String q=u.getRawQuery()==null?"":u.getRawQuery().toLowerCase(Locale.ROOT);
+            if(p.contains("chill")&&isChillbetCreative(p))return true;
             if (isYoutube(h) || domain(h,"google.com") || domain(h,"google.com.br")) {
                 if (p.startsWith("/pagead/") || p.startsWith("/api/stats/ads") ||
                     p.startsWith("/api/stats/atr") || p.startsWith("/get_midroll") ||
@@ -86,14 +103,18 @@ public final class Protection {
                     p.startsWith("/pcs/click") || p.startsWith("/ads/")) return true;
             }
             // Keep ordinary shared CDN video streams intact. Block only explicit ad-marked media.
-            if (domain(h,"googlevideo.com") && (q.matches("(^|.*&)adformat=[^&]+(&.*|$)") ||
-                q.matches("(^|.*&)is_ad=1(&.*|$)"))) return true;
-            return p.matches(".*(?:/|^)(?:popunder|popunders|pop-under|adserver|adscript|adservice|advertisement|adclick|adredirect|ad-redirect)(?:[./_-].*|$)")
-                || p.matches(".*(?:/|^)(?:advertising|ads|adverts|bannerads)/(?:.*\\.(?:js|gif|png|html|php))(?:$)");
+            if(domain(h,"googlevideo.com")){
+                String q=u.getRawQuery()==null?"":u.getRawQuery().toLowerCase(Locale.ROOT);
+                if(ADFORMAT_QUERY.matcher(q).matches()||IS_AD_QUERY.matcher(q).matches())return true;
+            }
+            return AD_PATH.matcher(p).matches()
+                || AD_FILE_PATH.matcher(p).matches();
         } catch (Exception e) { return false; }
     }
     public static boolean sameSite(String current, String dest) {
-        String a=host(current), b=host(dest);
+        return sameSiteHosts(host(current),host(dest));
+    }
+    static boolean sameSiteHosts(String a,String b){
         if(a.isEmpty() || b.isEmpty()) return false;
         if (a.equals(b) || domain(a,b) || domain(b,a)) return true;
         // Sibling www/m hosts, not arbitrary public-suffix siblings.
