@@ -12,3 +12,6 @@ Workflow manual em .github/workflows/tv.yml. O teste de navegação com DOM simu
 
 ## SeeYou 0.4.0 — Central da TV
 Recebe intents locais explícitos da Central da TV. A busca existente é utilizada; só tenta abrir um canal se houver um único resultado visível e com nome exato. Não há garantia de sintonização sem testar o site real. Consulte [Central-TV](../Central-TV/README.md).
+
+## SeeYou 0.5.0
+Foco por prateleira, retorno da barra inferior, suporte ao menu superior, diálogo de atualização isolado e OK sem clique duplicado. Cache preservado, zoom de texto original, recuperação explícita de erro e busca pelo título do botão. Reprodução e comportamento no Fire Stick físico ainda precisam ser confirmados.

@@ -5,10 +5,10 @@ Os APKs serão publicados na página [Releases](https://github.com/tthurgabriell
 
 | App | Versão | Projeto |
 |---|---|---|
-| Internet | 0.7.0 | Radio-Internet/internet |
+| Internet | 0.8.0 | Radio-Internet/internet |
 | Rádio | 0.6.0 | Radio-Internet/radio |
-| TV (SeeYou) | 0.4.0 | TV-SeeYou/tv |
-| YouTube (SmartTube) | 33.07-firetv.5 | SmartTube/overlay (sobre a revisão upstream fixada) |
+| TV (SeeYou) | 0.5.0 | TV-SeeYou/tv |
+| YouTube (SmartTube) | 33.07-firetv.6 | SmartTube/overlay (sobre a revisão upstream fixada) |
 | Central da TV Bridge | 0.1.0 | Central-TV |
 
 ## Alterações
@@ -50,3 +50,6 @@ PENDENTE: compilação Android SDK/Gradle, assinatura de APKs, instalação em F
 Consulte os READMEs de cada projeto. Radio-Internet e TV-SeeYou têm workflows de compilação disponíveis em .github/workflows; SmartTube usa overlay reproduzível sobre a revisão upstream fixada, com fonte completa preservada na Biblioteca. Versões anteriores foram preservadas na Biblioteca. Não inclua credenciais nem chaves no GitHub. Use a mesma chave da instalação anterior para atualizar sem perder dados. A consulta de atualizações do Rádio/Internet permanece desativada nesta revisão. Baixe APKs somente em Releases deste repositório. Os testes visuais e de reprodução serão feitos depois da compilação.
 
 
+
+## Estabilidade dos três apps
+SmartTube tenta os serviços de voz Android disponíveis, com fallback para busca por teclado; o Fire OS pode reservar o microfone do controle à Alexa. Internet incorpora lista local de domínios e bloqueio de popups/redirecionamentos com confirmação para mudança de site. SeeYou preserva as prateleiras e o foco na barra e em diálogos, não dispara clique nativo se o alvo desaparecer e exibe recuperação de erro. Testes no aparelho continuam necessários. Rádio e Central sem alterações.

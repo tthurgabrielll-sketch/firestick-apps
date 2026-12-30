@@ -26,6 +26,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: StevenBlack/hosts
+          ref: 0097ddebeced34b7fbd7bebf014116606ad800b8
+          path: filter-source
+          persist-credentials: false
+          sparse-checkout: |
+            hosts
+            license.txt
+          sparse-checkout-cone-mode: false
+      - name: Bundle pinned privacy and adware domains
+        run: python3 Radio-Internet/tools/import-hosts.py filter-source Radio-Internet/internet/assets
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -71,7 +83,7 @@ jobs:
       - name: Tests (voice, protection and navigation)
         run: |
           mkdir -p /tmp/firetv-check
-          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/tests/ShieldCheck.java
+          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
           java -cp /tmp/firetv-check com.firetv.common.VoiceCommandCheck
           java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
           node Radio-Internet/tests/web-media-check.js
@@ -79,6 +91,7 @@ jobs:
           node TV-SeeYou/tests/navigation-mock.js
           node --check TV-SeeYou/tv/assets/navigation.js
           node --check Radio-Internet/internet/assets/youtube-shields.js
+          node --check Radio-Internet/internet/assets/page-shields.js
       - name: Audit radio station availability (headers, not audio)
         if: steps.radio.outputs.compile == 'true'
         working-directory: Radio-Internet
@@ -112,7 +125,7 @@ jobs:
           FIRETV_ALIAS: ${{ secrets.FIRETV_ALIAS || 'firetv' }}
         run: |
           gradle --no-daemon :tv:assembleRelease
-          bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.4.0.apk
+          bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.5.0.apk
       - name: Collect signed APKs
         run: |
           mkdir -p dist
@@ -130,10 +143,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view central-apps-v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view firetv-apps-v0.8.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create central-apps-v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Central da TV: Internet 0.7.0 e SeeYou 0.4.0" --prerelease --notes "APKs compilados e assinados. Entrada explícita de comandos Central da TV; Rádio não alterado. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
+            gh release create firetv-apps-v0.8.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.8.0 e SeeYou TV 0.5.0" --prerelease --notes "APKs compilados e assinados. Proteção de anúncios/popups/redirecionamentos e navegação SeeYou por controle com foco seguro e recuperação. Rádio e Central não alterados. Teste físico e reprodução real pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
           fi
 
 

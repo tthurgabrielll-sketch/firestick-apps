@@ -1,13 +1,26 @@
 package com.firetv.internet;
-import java.util.*;import java.net.URI;
+import java.util.*;import java.net.URI;import java.io.*;import java.nio.charset.StandardCharsets;
 final class Shields {
  private static final Set<String> BLOCK=new HashSet<>(Arrays.asList(
   "doubleclick.net","googlesyndication.com","googleadservices.com","adservice.google.com","adnxs.com","adsrvr.org","rubiconproject.com","pubmatic.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","adform.net","advertising.com","amazon-adsystem.com","scorecardresearch.com","popads.net","popcash.net","propellerads.com","adsterra.com","exoclick.com","onclickads.net","monetag.com","trafficjunky.net","adroll.com","bidswitch.net","smartadserver.com","moatads.com","quantserve.com","yieldmo.com","contextweb.com","adsafeprotected.com","casalemedia.com","demdex.net","zedo.com","mgid.com","ad-maven.com","tradedoubler.com","flashtalking.com","teads.tv","undertone.com","33across.com","sharethrough.com","smaato.net","mediavine.com","adskeeper.co.uk","google-analytics.com","hotjar.com","clarity.ms","googletagservices.com","adservice.google.com.br","adtrafficquality.google","adkernel.com","adformdsp.net","adgrx.com","adsymptotic.com","hilltopads.net","popunder.net","richpush.com","pushground.com","trafficstars.com","juicyads.com","clickadu.com","evadav.com","adexchangegate.com","adnami.io","adition.com","richaudience.com"));
+ private static final java.util.regex.Pattern HOST_LINE=java.util.regex.Pattern.compile("[a-z0-9.-]+");
+ private static volatile Set<String> extended=Collections.emptySet();
+ static int loadHosts(InputStream input) throws IOException {
+  HashSet<String> result=new HashSet<>(100000);try(BufferedReader r=new BufferedReader(new InputStreamReader(input,StandardCharsets.US_ASCII))){
+   String h;while((h=r.readLine())!=null){h=h.trim().toLowerCase(Locale.ROOT);if(h.length()<=253&&HOST_LINE.matcher(h).matches()&&h.contains(".")&&!h.startsWith(".")&&!h.endsWith(".")&&!h.contains(".."))result.add(h);if(result.size()>250000)throw new IOException("Too many hosts");}
+  }
+  extended=Collections.unmodifiableSet(result);return result.size();
+ }
+ static int ruleCount(){return BLOCK.size()+extended.size();}
+ private static boolean blockedDomain(String h,Set<String> list){
+  for(String d=h;!d.isEmpty();){if(list.contains(d))return true;int dot=d.indexOf('.');if(dot<0)break;d=d.substring(dot+1);}return false;
+ }
+ private static boolean essentialMedia(String h){return suffix(h,"googlevideo.com")||suffix(h,"ytimg.com")||suffix(h,"youtube.com")||suffix(h,"youtube-nocookie.com");}
  static String host(String url){try{String x=new URI(url).getHost();return x==null?"":x.toLowerCase(Locale.ROOT).replaceFirst("\\.$","");}catch(Exception e){return "";}}
  static boolean allowed(String u){try{URI x=new URI(u);return ("https".equalsIgnoreCase(x.getScheme())||"http".equalsIgnoreCase(x.getScheme()))&&x.getHost()!=null&&x.getUserInfo()==null;}catch(Exception ex){return false;}}
  static boolean suffix(String h,String d){return h.equals(d)||h.endsWith("."+d);}
  static boolean isYouTube(String url){String h=host(url);return suffix(h,"youtube.com")||suffix(h,"youtube-nocookie.com");}
- static boolean block(String url){String h=host(url);if(h.isEmpty())return false;for(String d:BLOCK)if(suffix(h,d))return true;try{String p=new URI(url).getPath();p=p==null?"":p.toLowerCase(Locale.ROOT);
+ static boolean block(String url){String h=host(url);if(h.isEmpty())return false;if(blockedDomain(h,BLOCK)||(!essentialMedia(h)&&blockedDomain(h,extended)))return true;try{String p=new URI(url).getPath();p=p==null?"":p.toLowerCase(Locale.ROOT);
    // Explicitly avoid blocking googlevideo.com: its media requests carry legitimate videos.
    if((suffix(h,"youtube.com")||suffix(h,"youtube-nocookie.com"))&&(p.startsWith("/pagead/")||p.equals("/api/stats/ads")||p.startsWith("/api/stats/ads/")||p.startsWith("/get_midroll_")||p.startsWith("/youtubei/v1/ads")||p.startsWith("/api/stats/ad")))return true;
    if((suffix(h,"google.com")||suffix(h,"googlevideo.com"))&&(p.startsWith("/pagead/")||p.startsWith("/gampad/")))return true;
@@ -21,3 +34,4 @@ final class Shields {
  static boolean auth(String url){String h=host(url);return h.equals("accounts.google.com")||h.equals("login.microsoftonline.com")||h.equals("login.live.com")||h.equals("appleid.apple.com")||h.equals("account.apple.com");}
  static String css(){return "(function(){if(document.getElementById('firetv-shields'))return;var s=document.createElement('style');s.id='firetv-shields';s.textContent='ins.adsbygoogle,iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],#google_ads_iframe,ytm-promoted-sparkles-web-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-in-feed-ad-layout-renderer,ytd-ad-slot-renderer,ytd-companion-slot-renderer { display:none !important; }';(document.head||document.documentElement).appendChild(s);})();";}
 }
+

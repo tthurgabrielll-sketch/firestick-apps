@@ -1,6 +1,6 @@
 /* Model of the DOM layout used to exercise the real adapter without a browser binary. */
 const vm=require('vm'), fs=require('fs'), assert=require('assert'), path=require('path');
-let document;
+let document,changes;
 class El{
  constructor(id,tag,box,parent,style={}){this.id=id;this.tagName=tag.toUpperCase();this.box=box;this.parentElement=parent;this.a={};this.isConnected=true;this.style=style;this.className='';this.disabled=false;this.scrollTop=this.scrollLeft=0;this.scrollHeight=this.clientHeight=box[3];this.scrollWidth=this.clientWidth=box[2];this.textContent='';}
  getBoundingClientRect(){let [left,top,width,height]=this.box;for(let p=this.parentElement;p;p=p.parentElement){left-=p.scrollLeft;top-=p.scrollTop}return{left,top,width,height,right:left+width,bottom:top+height}}
@@ -23,7 +23,7 @@ let c0=new El('c0','button',[20,100,200,55],content),c1=new El('c1','button',[20
 let all=[input,c0,c1,b0,b1,b2];
 document={body,documentElement:html,scrollingElement:html,activeElement:body,listeners:{},querySelector:()=>null,querySelectorAll:()=>all,createElement:t=>new El('style',t,[0,0,0,0],null),addEventListener(k,f){this.listeners[k]=f},elementFromPoint(x,y){return all.find(e=>{let r=e.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom})}};
 let window={innerWidth:1000,innerHeight:600,addEventListener(){}};
-vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tv/assets/navigation.js'),'utf8'),{document,window,getComputedStyle:e=>({display:'block',visibility:'visible',opacity:'1',overflowY:'visible',overflowX:'visible',position:'static',...e.style}),MutationObserver:class{observe(){}},HTMLInputElement:In,HTMLTextAreaElement:In,Event:class{},KeyboardEvent:class{}});
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tv/assets/navigation.js'),'utf8'),{document,window,getComputedStyle:e=>({display:'block',visibility:'visible',opacity:'1',overflowY:'visible',overflowX:'visible',position:'static',...e.style}),MutationObserver:class{constructor(f){changes=f}observe(){}},HTMLInputElement:In,HTMLTextAreaElement:In,Event:class{},KeyboardEvent:class{}});
 let r=window.__tvRemote,active=()=>document.activeElement.id;input.focus();assert.equal(r.target().editable,true);r.move('down');assert.equal(active(),'c0');r.move('down');assert.equal(active(),'c1');r.move('down');assert.equal(active(),'b0');r.move('right');assert.equal(active(),'b1');r.move('right');assert.equal(active(),'b2');r.move('right');assert.equal(active(),'b2');r.move('up');assert.equal(active(),'c1');assert.equal(r.focusBottom(),true);assert.equal(active(),'b0');assert.equal(r.search('Globo'),true);assert.equal(input.value,'Globo');console.log('Navigation: 11 mock DOM assertions passed');
 
 c0.textContent='Globo';c1.textContent='Record';b0.textContent='Globo';
@@ -33,3 +33,18 @@ c1.textContent='Globo';assert.equal(r.tuneExact('Globo'),false);assert.deepEqual
 c1.textContent='Record';assert.equal(r.tuneExact('SBT'),false);
 assert.equal(r.tuneExact('Record'),true);assert.deepEqual(selected,['c0','c1']);
 console.log('Tune: exact, ambiguous, absent and navigation-excluded results passed');
+
+// Regression: a closing update overlay may move DOM focus straight to Home.
+const overlay=new El('updateModal','div',[0,0,1000,600],body,{position:'fixed'});
+const understood=new El('understood','button',[425,290,150,60],overlay);understood.textContent='Entendi';
+overlay.querySelectorAll=()=>[understood];
+let modalOpen=true,homeActivations=0;
+const originalHit=document.elementFromPoint;
+document.querySelector=()=>modalOpen?overlay:null;
+document.elementFromPoint=(x,y)=>modalOpen?understood:originalHit(x,y);
+b0.click=()=>homeActivations++;
+understood.click=()=>{modalOpen=false;overlay.isConnected=false;understood.isConnected=false;b0.focus();changes()};
+b1.focus();changes();r.move('down');assert.equal(active(),'understood');
+assert.equal(r.target().clicked,true);assert.equal(modalOpen,false);
+assert.equal(r.target(),null);assert.equal(homeActivations,0);
+console.log('Modal: focus restricted, single confirmation, no accidental Home activation passed');

@@ -30,3 +30,6 @@ Teste local: `node tests/web-media-check.js`. Confirme em dispositivo físico ap
 
 ## Internet 0.7.0 — Central da TV
 Entrada explícita com.firetv.central.OPEN para busca/endereço/favoritos sem encaminhar para outro aplicativo. Rádio 0.6.0 permanece sem alteração. Veja [Central-TV](../Central-TV/README.md).
+
+## Internet 0.8.0
+Lista local de anúncios e rastreadores fixada em revisão, proteção de janelas e redirecionamentos, remoção de espaços de anúncio e links invisíveis suspeitos. Mudanças de domínio precisam de confirmação, salvo navegação explícita. Proteção por site pode ser ajustada quando atrapalhar conteúdo legítimo. Nenhum bloqueador garante 100%.

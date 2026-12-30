@@ -15,6 +15,17 @@ public class ShieldCheck {
   check(!Shields.allowed("intent://app"),"external intent");
   check(!Shields.sameSite("https://example.com.br","https://other.com.br"),"public suffix");
   check(Shields.sameSite("https://www.example.com.br","https://player.example.com.br"),"same site");
+  try{Shields.loadHosts(new java.io.ByteArrayInputStream("new-ad.example\nvideo.googlevideo.com\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));}catch(Exception e){throw new AssertionError(e);}
+  check(Shields.block("https://a.new-ad.example/ad"),"extended host/subdomain");
+  check(!Shields.block("https://video.googlevideo.com/videoplayback?id=legitimate"),"exclude legitimate CDN from aggregate");
+  NavigationGuard guard=new NavigationGuard();guard.approve("https://www.example.com/watch");
+  check(guard.permits("https://example.com/next"),"same canonical host");
+  check(!guard.permits("https://tracker.example.com/redirect"),"different subdomain not silently trusted");
+  check(!guard.permits("http://www.example.com/"),"downgrade");
+  check(!guard.permits("https://www.example.com:8443/"),"alternate port");
+  guard.approve("https://first.github.io/");check(!guard.permits("https://second.github.io/"),"shared-host tenant isolation");
+  guard.approve("http://example.org");check(guard.permits("https://example.org/"),"HTTPS upgrade");
   System.out.println("PASS "+count+" checks");
  }
 }
+
