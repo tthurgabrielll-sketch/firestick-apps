@@ -23,11 +23,11 @@ public class MainActivity extends Activity {
  private final AtomicInteger blocked=new AtomicInteger();
  private FrameLayout panel;private WebView web;private View full;
  private WebChromeClient.CustomViewCallback fullCallback;
- private boolean tv,early=false,remoteBusy=false,loading=false,menuLong=false;
+ private boolean tv,early=false,remoteBusy=false,loading=false,menuLong=false,backBusy=false;
  private volatile String current=HOME;
  private String shields="",navigation="";
  private ScriptHandler shieldHandler,navHandler;
- private int pageGeneration=0,moveToken=0,queuedKey=0;private String queuedDirection=null,pendingVoice="";
+ private int pageGeneration=0,moveToken=0,queuedKey=0;private boolean queuedSelect=false;private String queuedDirection=null,pendingVoice="";
  private final Handler handler=new Handler(Looper.getMainLooper());
  private boolean local(String u){return u!=null&&u.startsWith("https://")&&Shields.suffix(Shields.host(u),"seeyou.tube");}
  private void say(String s){Ui.toast(this,s);}
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
     if(r.hasGesture())new AlertDialog.Builder(MainActivity.this).setTitle("Abrir link externo?").setMessage(Shields.host(u)).setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(a,b)->v.loadUrl(u)).show();
     else blocked.incrementAndGet();return true;
    }
-   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;remoteBusy=false;queuedDirection=null;loading=true;}
+   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;backBusy=false;remoteBusy=false;queuedDirection=null;queuedSelect=false;loading=true;}
    @Override public void onPageFinished(WebView v,String u){loading=false;if(local(u)){if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);}}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();say("Conexão insegura bloqueada");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){loading=false;say("Não foi possível conectar ao SeeYou. Volte e tente novamente.");}}
@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onCreateWindow(WebView w,boolean d,boolean g,Message m){blocked.incrementAndGet();return false;}
    @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
-   @Override public void onShowCustomView(View v,CustomViewCallback cb){if(full!=null){cb.onCustomViewHidden();return;}full=v;fullCallback=cb;panel.addView(v,new FrameLayout.LayoutParams(-1,-1));v.requestFocus();}
+   @Override public void onShowCustomView(View v,CustomViewCallback cb){if(full!=null){cb.onCustomViewHidden();return;}full=v;fullCallback=cb;panel.addView(v,new FrameLayout.LayoutParams(-1,-1));web.setVisibility(View.INVISIBLE);v.requestFocus();}
    @Override public void onHideCustomView(){hideFull();}
   });
   web.setDownloadListener((u,a,c,m,l)->say("Downloads automáticos bloqueados"));
@@ -89,17 +89,35 @@ public class MainActivity extends Activity {
   if(Build.VERSION.SDK_INT>=30){WindowInsets in=getWindow().getDecorView().getRootWindowInsets();if(in!=null&&in.isVisible(WindowInsets.Type.ime()))return true;}
   Rect r=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(r);android.util.DisplayMetrics dm=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(dm);return dm.heightPixels-r.height()>Ui.dp(this,150);
  }
- private void hideFull(){if(full==null)return;panel.removeView(full);full=null;if(fullCallback!=null){fullCallback.onCustomViewHidden();fullCallback=null;}if(web!=null)web.requestFocus();}
- private void back(){if(full!=null){hideFull();return;}if(web==null)return;if(web.canGoBack()){web.goBack();return;}if(!HOME.equals(current)){web.loadUrl(HOME);return;}finish();}
+ private void hideFull(){if(full==null)return;panel.removeView(full);full=null;if(fullCallback!=null){fullCallback.onCustomViewHidden();fullCallback=null;}if(web!=null){web.setVisibility(View.VISIBLE);web.requestFocus();}}
+
+ private void navigateBack(){
+  if(web==null)return;
+  if(web.canGoBack()){web.goBack();return;}
+  // Back from a secondary page returns home; at home it never exits unexpectedly.
+  if(!HOME.equals(current)&&!current.startsWith(HOME+"#")){web.loadUrl(HOME);return;}
+  say("Você está na tela inicial. Use Home para sair.");
+ }
+ private void back(){
+  if(full!=null){hideFull();return;}
+  if(web==null||backBusy)return;
+  backBusy=true;final int gen=pageGeneration;
+  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.back() : false",r->{
+   backBusy=false;if(web==null||gen!=pageGeneration)return;
+   if(!"true".equals(r))navigateBack();
+  });
+  handler.postDelayed(()->{if(gen==pageGeneration)backBusy=false;},700);
+ }
+
  private void nativeKey(int k){if(web==null)return;long t=SystemClock.uptimeMillis();web.dispatchKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,k,0));web.dispatchKeyEvent(new KeyEvent(t,t+1,KeyEvent.ACTION_UP,k,0));}
  private void direction(int key,String dir){
   if(web==null)return;if(remoteBusy){queuedKey=key;queuedDirection=dir;return;}
   remoteBusy=true;final int gen=pageGeneration,token=++moveToken;
-  Runnable finish=()->{if(gen!=pageGeneration||token!=moveToken)return;remoteBusy=false;if(queuedDirection!=null){int k=queuedKey;String d=queuedDirection;queuedDirection=null;direction(k,d);}};
-  handler.postDelayed(()->{if(gen==pageGeneration&&token==moveToken&&remoteBusy){moveToken++;remoteBusy=false;queuedDirection=null;}},600);
+  Runnable finish=()->{if(gen!=pageGeneration||token!=moveToken)return;remoteBusy=false;if(queuedDirection!=null){int k=queuedKey;String d=queuedDirection;queuedDirection=null;direction(k,d);}else if(queuedSelect){queuedSelect=false;select();}};
+  handler.postDelayed(()->{if(gen==pageGeneration&&token==moveToken&&remoteBusy){moveToken++;remoteBusy=false;queuedDirection=null;queuedSelect=false;}},600);
   web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.move('"+dir+"') : false",r->{if(gen!=pageGeneration||token!=moveToken)return;if(!"true".equals(r))nativeKey(key);finish.run();});
  }
- private void focusBottom(){if(web!=null)web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.focusBottom() : false",r->{if(!"true".equals(r))say("A barra inferior ainda não está disponível.");});}
+ private void focusMenu(){if(web!=null)web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.focusMenu() : false",r->{if(!"true".equals(r))say("O menu ainda não está disponível.");});}
  private void handleVoice(VoiceCommand command){
   if(command==null||VoiceRouter.forward(this,command,VoiceCommand.App.TV))return;if(command.query.isEmpty())return;
   pendingVoice=command.query;if(!local(current)&&web!=null)web.loadUrl(HOME);else if(!loading)searchPage(0);
@@ -111,7 +129,7 @@ public class MainActivity extends Activity {
     if(web==null||gen!=pageGeneration||!q.equals(pendingVoice))return;
     if("true".equals(r)){pendingVoice="";return;}
     if(attempt<6){handler.postDelayed(()->{if(gen==pageGeneration&&q.equals(pendingVoice))searchPage(attempt+1);},250);}
-    else{pendingVoice="";say("Busca do site indisponível. Abra Buscar na barra inferior.");}
+    else{pendingVoice="";say("Busca do site indisponível. Abra Buscar no menu superior.");}
   });
  }
  private void voice(){
@@ -122,11 +140,11 @@ public class MainActivity extends Activity {
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==17&&result==RESULT_OK&&data!=null){ArrayList<String> list=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(list!=null&&!list.isEmpty())handleVoice(VoiceCommand.parse(list.get(0),VoiceCommand.App.TV,false));}}
 
  private void select(){
-  if(web==null)return;int gen=pageGeneration;
-  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.target() : null",r->{
+  if(web==null)return;if(remoteBusy){queuedSelect=true;return;}int gen=pageGeneration;
+  web.evaluateJavascript("window.__tvRemote ? (window.__tvRemote.target() || {blocked:true}) : null",r->{
    if(web==null||gen!=pageGeneration)return;
    try{
-    JSONObject o=new JSONObject(r);float x=(float)o.getDouble("x")*web.getWidth(),y=(float)o.getDouble("y")*web.getHeight();
+    JSONObject o=new JSONObject(r);if(o.optBoolean("blocked"))return;float x=(float)o.getDouble("x")*web.getWidth(),y=(float)o.getDouble("y")*web.getHeight();
     if(x<0||y<0||x>web.getWidth()||y>web.getHeight()){nativeKey(KeyEvent.KEYCODE_DPAD_CENTER);return;}
     long t=SystemClock.uptimeMillis();MotionEvent a=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0),b=MotionEvent.obtain(t,t+40,MotionEvent.ACTION_UP,x,y,0);
     web.dispatchTouchEvent(a);web.dispatchTouchEvent(b);a.recycle();b.recycle();
@@ -138,7 +156,7 @@ public class MainActivity extends Activity {
   int k=e.getKeyCode();if(web==null)return super.dispatchKeyEvent(e);
   if(k==KeyEvent.KEYCODE_BACK){if(keyboardVisible())return super.dispatchKeyEvent(e);if(e.getAction()==KeyEvent.ACTION_UP)back();return true;}
   if(full==null&&(k==KeyEvent.KEYCODE_SEARCH||k==KeyEvent.KEYCODE_VOICE_ASSIST)){if(e.getAction()==KeyEvent.ACTION_UP)voice();return true;}
-  if(tv&&full==null&&k==KeyEvent.KEYCODE_MENU){if(e.getAction()==KeyEvent.ACTION_DOWN){if(e.getRepeatCount()>0)menuLong=true;return true;}if(e.getAction()==KeyEvent.ACTION_UP){if(menuLong)voice();else focusBottom();menuLong=false;return true;}}
+  if(tv&&full==null&&k==KeyEvent.KEYCODE_MENU){if(e.getAction()==KeyEvent.ACTION_DOWN){if(e.getRepeatCount()>0)menuLong=true;return true;}if(e.getAction()==KeyEvent.ACTION_UP){if(menuLong)voice();else focusMenu();menuLong=false;return true;}}
   if(!tv||full!=null||keyboardVisible()||!local(current))return super.dispatchKeyEvent(e);
   String dir=k==KeyEvent.KEYCODE_DPAD_UP?"up":k==KeyEvent.KEYCODE_DPAD_DOWN?"down":k==KeyEvent.KEYCODE_DPAD_LEFT?"left":k==KeyEvent.KEYCODE_DPAD_RIGHT?"right":null;
   if(dir!=null){if(e.getAction()==KeyEvent.ACTION_DOWN)direction(k,dir);return true;}
