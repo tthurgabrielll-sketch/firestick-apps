@@ -1,0 +1,13 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const source=fs.readFileSync(path.join(__dirname,'../tv/assets/compat.js'),'utf8');
+const c={getRandomValues(a){for(let i=0;i<a.length;i++)a[i]=i;return a}};
+vm.runInNewContext(source,{window:{crypto:c,isSecureContext:true},Uint8Array});
+assert.equal(c.randomUUID(),'00010203-0405-4607-8809-0a0b0c0d0e0f');
+const existing=()=> 'native';
+const n={getRandomValues(){throw Error('do not override')},randomUUID:existing};
+vm.runInNewContext(source,{window:{crypto:n,isSecureContext:true},Uint8Array});
+assert.strictEqual(n.randomUUID,existing);
+const insecure={getRandomValues:()=>{}};
+vm.runInNewContext(source,{window:{crypto:insecure,isSecureContext:false},Uint8Array});
+assert.strictEqual(insecure.randomUUID,undefined);
+console.log('PASS: UUID v4 format, version/variant, native preservation and secure-context guard (synthetic only)');

@@ -14,6 +14,9 @@ import android.webkit.*;
 import androidx.webkit.*;
 import com.firetv.common.*;
 import java.io.*;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONObject;
@@ -25,8 +28,9 @@ public class MainActivity extends Activity {
  private WebChromeClient.CustomViewCallback fullCallback;
  private boolean tv,early=false,remoteBusy=false,loading=false,menuLong=false,backBusy=false;
  private volatile String current=HOME;
- private String shields="",navigation="";
- private ScriptHandler shieldHandler,navHandler;
+ private String shields="",navigation="",compat="";
+ private boolean compatEarly=false;
+ private ScriptHandler shieldHandler,navHandler,compatHandler;
  private int pageGeneration=0,moveToken=0,queuedKey=0;private boolean queuedSelect=false;private String queuedDirection=null,pendingVoice="";
  private final Handler handler=new Handler(Looper.getMainLooper());
  private boolean local(String u){return u!=null&&u.startsWith("https://")&&Shields.suffix(Shields.host(u),"seeyou.tube");}
@@ -40,7 +44,7 @@ public class MainActivity extends Activity {
   panel=new FrameLayout(this);panel.setBackgroundColor(0xff101722);setContentView(panel);
   web=new WebView(this);web.setBackgroundColor(0xff101722);web.setFocusable(true);web.setFocusableInTouchMode(true);
   panel.addView(web,new FrameLayout.LayoutParams(-1,-1));
-  shields=asset("shields.js");navigation=asset("navigation.js");configure();
+  shields=asset("shields.js");navigation=asset("navigation.js");compat=asset("compat.js");configure();
   // Preserve the disk cache on startup; trim only above the app budget, off the initial layout path.
   handler.postDelayed(()->{new Thread(()->{if(Budget.cache(this)>75*1048576L)handler.post(()->{if(web!=null&&!loading&&!isFinishing())web.clearCache(true);});}).start();},10000);
   if(b==null||web.restoreState(b)==null)web.loadUrl(HOME);
@@ -53,16 +57,18 @@ public class MainActivity extends Activity {
   CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
   HashSet<String> origins=new HashSet<>(Arrays.asList("https://seeyou.tube","https://*.seeyou.tube"));
   if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
-    try{if(!shields.isEmpty())shieldHandler=WebViewCompat.addDocumentStartJavaScript(web,shields,origins);
+    try{if(!compat.isEmpty()){compatHandler=WebViewCompat.addDocumentStartJavaScript(web,compat,origins);compatEarly=true;}
+        if(!shields.isEmpty())shieldHandler=WebViewCompat.addDocumentStartJavaScript(web,shields,origins);
         if(tv&&!navigation.isEmpty())navHandler=WebViewCompat.addDocumentStartJavaScript(web,navigation,origins);
         early=true;
     }catch(RuntimeException ignored){}
   }
+  android.util.Log.i("SeeYouCompat","document-start UUID shim available: "+compatEarly);
   if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
     try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return null;}});}catch(RuntimeException ignored){}
   }
   web.setWebViewClient(new WebViewClient(){
-   @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return null;}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){if(Shields.block(r.getUrl().toString())){blocked.incrementAndGet();return empty();}return compatEarly?null:compatBootstrap(r); }
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
     String u=r.getUrl().toString();
     if(!r.isForMainFrame())return Shields.block(u)||(!Shields.allowed(u)&&!u.startsWith("blob:")&&!u.startsWith("about:"));
@@ -71,11 +77,11 @@ public class MainActivity extends Activity {
     if(r.hasGesture())new AlertDialog.Builder(MainActivity.this).setTitle("Abrir link externo?").setMessage(Shields.host(u)).setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(a,b)->v.loadUrl(u)).show();
     else blocked.incrementAndGet();return true;
    }
-   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;backBusy=false;remoteBusy=false;queuedDirection=null;queuedSelect=false;loading=true;}
-   @Override public void onPageFinished(WebView v,String u){loading=false;if(local(u)){if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);}}
+   @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;backBusy=false;remoteBusy=false;queuedDirection=null;queuedSelect=false;loading=true;if(!compatEarly&&local(u)&&!compat.isEmpty())v.evaluateJavascript(compat,null);}
+   @Override public void onPageFinished(WebView v,String u){loading=false;if(local(u)){if(!compatEarly&&!compat.isEmpty())v.evaluateJavascript(compat,null);if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);}}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();say("Conexão insegura bloqueada");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){loading=false;say("Não foi possível conectar ao SeeYou. Volte e tente novamente.");}}
-   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT>=26){say("A página foi reiniciada para liberar memória.");panel.removeView(v);shieldHandler=null;navHandler=null;v.destroy();web=null;recreate();return true;}return false;}
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT>=26){say("A página foi reiniciada para liberar memória.");panel.removeView(v);shieldHandler=null;navHandler=null;compatHandler=null;v.destroy();web=null;recreate();return true;}return false;}
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onCreateWindow(WebView w,boolean d,boolean g,Message m){blocked.incrementAndGet();return false;}
@@ -84,6 +90,42 @@ public class MainActivity extends Activity {
    @Override public void onHideCustomView(){hideFull();}
   });
   web.setDownloadListener((u,a,c,m,l)->say("Downloads automáticos bloqueados"));
+ }
+ // Old WebViews cannot always inject at document start. In that case only, prepend
+ // the standards-compatible UUID shim to the site's public same-origin Vite bootstrap.
+ // Never intercept HTML, authentication, API, audio/video, or arbitrary third-party resources.
+ private WebResourceResponse compatBootstrap(WebResourceRequest r){
+  android.net.Uri uri=r.getUrl();
+  if(compat.isEmpty()||r.isForMainFrame()||!"GET".equals(r.getMethod())||
+     !"https".equalsIgnoreCase(uri.getScheme())||!"seeyou.tube".equalsIgnoreCase(uri.getHost())||
+     uri.getPort()!=-1||uri.getQuery()!=null||uri.getPath()==null||
+     !uri.getPath().matches("/assets/index-[A-Za-z0-9_-]+\\.js"))return null;
+  HttpsURLConnection connection=null;
+  try{
+   connection=(HttpsURLConnection)new URL(uri.toString()).openConnection();
+   connection.setConnectTimeout(8000);connection.setReadTimeout(12000);
+   connection.setInstanceFollowRedirects(false);
+   connection.setRequestProperty("Accept","application/javascript, text/javascript, */*;q=0.5");
+   connection.setRequestProperty("Accept-Encoding","identity");
+   String agent=r.getRequestHeaders().get("User-Agent");
+   if(agent!=null)connection.setRequestProperty("User-Agent",agent);
+   // This static asset is publicly served. Do not forward cookies, authorization or other credentials.
+   int code=connection.getResponseCode();String mime=connection.getContentType();
+   if(code!=200||mime==null||!mime.toLowerCase(Locale.ROOT).contains("javascript")||
+      connection.getContentLengthLong()>16L*1024*1024){connection.disconnect();return null;}
+   final HttpsURLConnection owned=connection;
+   InputStream source=new FilterInputStream(connection.getInputStream()){
+    @Override public void close() throws IOException{try{super.close();}finally{owned.disconnect();}}
+   };
+   InputStream prefix=new ByteArrayInputStream((compat+"\n;\n").getBytes(StandardCharsets.UTF_8));
+   android.util.Log.i("SeeYouCompat","Applied UUID compatibility to public bootstrap");
+   return new WebResourceResponse("application/javascript","UTF-8",200,"OK",
+       Collections.singletonMap("Cache-Control","no-store"),new SequenceInputStream(prefix,source));
+  }catch(IOException|RuntimeException e){
+   if(connection!=null)connection.disconnect();
+   android.util.Log.w("SeeYouCompat","Could not apply bootstrap compatibility; using original WebView request");
+   return null;
+  }
  }
  private boolean keyboardVisible(){
   if(Build.VERSION.SDK_INT>=30){WindowInsets in=getWindow().getDecorView().getRootWindowInsets();if(in!=null&&in.isVisible(WindowInsets.Type.ime()))return true;}

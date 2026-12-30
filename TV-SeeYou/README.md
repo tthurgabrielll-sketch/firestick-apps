@@ -81,3 +81,6 @@ bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-
 Não confunda build, teste de lógica ou fixture sintética com validação da
 navegação real. Não publique se os testes Android ou o catálogo online
 falharem.
+
+### Compatibilidade recente
+O teste real Android TV identificou `crypto.randomUUID is not a function` na inicialização do site. A revisão acrescenta um UUID v4 compatível exclusivamente via `crypto.getRandomValues`, sem desativar TLS, proteção de rede ou autenticação, e um fallback restrito ao bootstrap JavaScript público em WebViews antigos. A aprovação exige novo teste real do catálogo; não se declara compatibilidade antes do resultado.

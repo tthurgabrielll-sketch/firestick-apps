@@ -37,6 +37,8 @@ jobs:
       - name: Run quick navigation regression tests
         run: |
           node --check TV-SeeYou/tv/assets/navigation.js
+          node --check TV-SeeYou/tv/assets/compat.js
+          node TV-SeeYou/tests/compat-mock.js
           node TV-SeeYou/tests/navigation-mock.js
       - name: Install Android TV emulator and build tools
         shell: bash
@@ -121,7 +123,7 @@ jobs:
           mkdir -p test-evidence
           tail -150 test-evidence/emulator.log || true
           timeout 15 adb logcat -d >test-evidence/logcat.txt 2>&1 || true
-          grep -Ei "chromium.*(ERR_|CONSOLE)|net::ERR_|WebView.*(error|exception)" test-evidence/logcat.txt | tail -40 || true
+          grep -Ei "SeeYouCompat|chromium.*(ERR_|CONSOLE)|net::ERR_|WebView.*(error|exception)" test-evidence/logcat.txt | tail -40 || true
           timeout 15 adb exec-out screencap -p >test-evidence/last-screen.png || rm -f test-evidence/last-screen.png
           timeout 10 adb emu kill || true
       - uses: actions/upload-artifact@v4
