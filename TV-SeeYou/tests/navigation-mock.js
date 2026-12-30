@@ -7,8 +7,8 @@ class El{
  getAttribute(k){return this.a[k]??null}
  setAttribute(k,v){this.a[k]=String(v)}
  removeAttribute(k){delete this.a[k]}
- matches(s){if(s.includes('[hidden]'))return false;const t=this.tagName.toLowerCase();if(s.includes('input')&&t==='input')return true;if(s.includes('button')&&t==='button')return true;if(s.includes('nav')&&t==='nav')return true;return false}
- closest(s){return null}
+ matches(s){if(s.includes('[hidden]'))return false;const t=this.tagName.toLowerCase();if(s.split(',').some(x=>x.trim().startsWith(t)&&/^[a-z]+/.exec(x.trim())?.[0]===t))return true;return false}
+ closest(s){for(let n=this;n;n=n.parentElement)if(n.matches(s))return n;return null}
  contains(e){for(let n=e;n;n=n.parentElement)if(n===this)return true;return false}
  focus(){document.activeElement=this;document.listeners.focusin?.({target:this})}
  scrollIntoView(){}
@@ -25,3 +25,11 @@ document={body,documentElement:html,scrollingElement:html,activeElement:body,lis
 let window={innerWidth:1000,innerHeight:600,addEventListener(){}};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tv/assets/navigation.js'),'utf8'),{document,window,getComputedStyle:e=>({display:'block',visibility:'visible',opacity:'1',overflowY:'visible',overflowX:'visible',position:'static',...e.style}),MutationObserver:class{observe(){}},HTMLInputElement:In,HTMLTextAreaElement:In,Event:class{},KeyboardEvent:class{}});
 let r=window.__tvRemote,active=()=>document.activeElement.id;input.focus();assert.equal(r.target().editable,true);r.move('down');assert.equal(active(),'c0');r.move('down');assert.equal(active(),'c1');r.move('down');assert.equal(active(),'b0');r.move('right');assert.equal(active(),'b1');r.move('right');assert.equal(active(),'b2');r.move('right');assert.equal(active(),'b2');r.move('up');assert.equal(active(),'c1');assert.equal(r.focusBottom(),true);assert.equal(active(),'b0');assert.equal(r.search('Globo'),true);assert.equal(input.value,'Globo');console.log('Navigation: 11 mock DOM assertions passed');
+
+c0.textContent='Globo';c1.textContent='Record';b0.textContent='Globo';
+let selected=[];c0.click=()=>selected.push('c0');c1.click=()=>selected.push('c1');b0.click=()=>selected.push('b0');
+assert.equal(r.tuneExact('Globo'),true);assert.deepEqual(selected,['c0']);
+c1.textContent='Globo';assert.equal(r.tuneExact('Globo'),false);assert.deepEqual(selected,['c0']);
+c1.textContent='Record';assert.equal(r.tuneExact('SBT'),false);
+assert.equal(r.tuneExact('Record'),true);assert.deepEqual(selected,['c0','c1']);
+console.log('Tune: exact, ambiguous, absent and navigation-excluded results passed');

@@ -5,6 +5,10 @@ on:
     paths: ['Radio-Internet/**','TV-SeeYou/**','.github/workflows/native.yml']
   workflow_dispatch:
     inputs:
+      include_radio:
+        description: "Compilar também o Rádio (sem mudanças da Central)"
+        type: boolean
+        default: false
       include_seeyou:
         description: "Compilar também o SeeYou sem alterar seu código"
         type: boolean
@@ -50,6 +54,20 @@ jobs:
           else
             echo "compile=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Determine whether Radio was requested or changed
+        id: radio
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          INCLUDE: ${{ inputs.include_radio }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" && "$INCLUDE" == "true" ]]; then
+            echo "compile=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$EVENT" == "push" && -n "$BEFORE" ]] && git diff --name-only "$BEFORE" HEAD -- Radio-Internet/radio/ Radio-Internet/common/ | grep -q .; then
+            echo "compile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "compile=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Tests (voice, protection and navigation)
         run: |
           mkdir -p /tmp/firetv-check
@@ -62,10 +80,11 @@ jobs:
           node --check TV-SeeYou/tv/assets/navigation.js
           node --check Radio-Internet/internet/assets/youtube-shields.js
       - name: Audit radio station availability (headers, not audio)
+        if: steps.radio.outputs.compile == 'true'
         working-directory: Radio-Internet
         continue-on-error: true
         run: python3 tools/audit_radio.py
-      - name: Sign and compile Radio and Internet
+      - name: Sign and compile Internet (and Radio only if requested or changed)
         working-directory: Radio-Internet
         env:
           FIRETV_KEYSTORE: ${{ runner.temp }}/firetv-signing.jks
@@ -78,7 +97,11 @@ jobs:
             umask 077
             printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
           fi
-          bash tools/build.sh
+          if [[ "${{ steps.radio.outputs.compile }}" == "true" ]]; then
+            FIRETV_APP="radio internet" bash tools/build.sh
+          else
+            FIRETV_APP=internet bash tools/build.sh
+          fi
       - name: Compile and sign SeeYou TV
         if: steps.seeyou.outputs.compile == 'true'
         working-directory: TV-SeeYou
@@ -89,7 +112,7 @@ jobs:
           FIRETV_ALIAS: ${{ secrets.FIRETV_ALIAS || 'firetv' }}
         run: |
           gradle --no-daemon :tv:assembleRelease
-          bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.3.0.apk
+          bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.4.0.apk
       - name: Collect signed APKs
         run: |
           mkdir -p dist
@@ -107,9 +130,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view firetv-v0.6.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view central-apps-v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create firetv-v0.6.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.6.0 • Rádio 0.6.0" --prerelease --notes "APKs compilados e assinados. Integração MediaSession e testes de lógica. SeeYou não incluído por padrão. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
+            gh release create central-apps-v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Central da TV: Internet 0.7.0 e SeeYou 0.4.0" --prerelease --notes "APKs compilados e assinados. Entrada explícita de comandos Central da TV; Rádio não alterado. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
           fi
+
 

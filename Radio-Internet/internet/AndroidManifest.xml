@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="6" android:versionName="0.6.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="7" android:versionName="0.7.0">
  <uses-sdk android:minSdkVersion="25" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="com.amazon.permission.media.session.voicecommandcontrol"/>
@@ -9,9 +9,11 @@
  <application android:label="Internet" android:theme="@style/InternetTheme" android:icon="@drawable/banner" android:banner="@drawable/banner" android:allowBackup="false" android:usesCleartextTraffic="true" android:hardwareAccelerated="true">
   <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:banner="@drawable/banner" android:screenOrientation="unspecified" android:configChanges="keyboardHidden|keyboard|navigation">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+   <intent-filter><action android:name="com.firetv.central.OPEN"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.SEARCH"/><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="firetv-apps" android:host="internet"/></intent-filter>
   </activity>
  </application>
 </manifest>
+
 

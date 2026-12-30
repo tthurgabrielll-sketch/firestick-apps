@@ -8,3 +8,7 @@ Aplicativo Android dedicado ao endereço que o usuário já utiliza (https://see
 ## Build
 SDK 35, JDK 17, Gradle 8.9. `gradle --no-daemon :tv:assembleRelease`, depois `bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.3.0.apk`. Defina FIRETV_KEYSTORE, FIRETV_ALIAS, FIRETV_STOREPASS e FIRETV_KEYPASS (use a mesma chave da versão instalada).
 Workflow manual em .github/workflows/tv.yml. O teste de navegação com DOM simulado foi executado; a fixture Chromium e os testes no dispositivo real ainda são necessários. O site pode mudar seu DOM.
+
+
+## SeeYou 0.4.0 — Central da TV
+Recebe intents locais explícitos da Central da TV. A busca existente é utilizada; só tenta abrir um canal se houver um único resultado visível e com nome exato. Não há garantia de sintonização sem testar o site real. Consulte [Central-TV](../Central-TV/README.md).

@@ -44,14 +44,17 @@ public class SplashActivity extends MotherActivity implements SplashView {
 
     private static Intent normalizeVoice(Intent intent) {
         if (intent == null) return null;
-        boolean play = MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(intent.getAction());
-        if (!play && !Intent.ACTION_SEARCH.equals(intent.getAction())) return intent;
+        boolean central = "com.firetv.central.OPEN".equals(intent.getAction());
+        boolean play = MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(intent.getAction())
+                || (central && "play".equals(intent.getStringExtra("com.firetv.central.VERB")));
+        if (!central && !play && !Intent.ACTION_SEARCH.equals(intent.getAction())) return intent;
         String query = intent.getStringExtra(SearchManager.QUERY);
         if (query == null) query = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (query == null || query.trim().isEmpty()) {
             if (intent.getData() != null) return new Intent(intent).setAction(Intent.ACTION_VIEW);
             return new Intent(intent).setAction(Intent.ACTION_MAIN);
         }
+        if (query.length() > 240) return new Intent(intent).setAction(Intent.ACTION_MAIN).setData(null);
         Uri target = new Uri.Builder().scheme("youtube").authority("search")
                 .appendQueryParameter("query", query.trim())
                 .appendQueryParameter("method", play ? "play" : "search")
@@ -74,3 +77,4 @@ public class SplashActivity extends MotherActivity implements SplashView {
         }
     }
 }
+

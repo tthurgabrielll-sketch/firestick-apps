@@ -26,3 +26,7 @@ Internet em tela cheia sem barra superior fixa, menu do controle mantém acesso 
 Rádio: comandos de play/pause/stop e próxima/anterior no MediaSession do serviço; estação sincronizada na atividade.
 Internet: sessão Android e acesso direto aos elementos de mídia HTML da página visível, sem cliques artificiais. Suporta play/pause/seek quando o player permite. Não controla iframes de outra origem ou players proprietários; a mídia pode exigir interação inicial. A Alexa global continua responsável por resolver nomes de aplicativos e buscas.
 Teste local: `node tests/web-media-check.js`. Confirme em dispositivo físico após o build.
+
+
+## Internet 0.7.0 — Central da TV
+Entrada explícita com.firetv.central.OPEN para busca/endereço/favoritos sem encaminhar para outro aplicativo. Rádio 0.6.0 permanece sem alteração. Veja [Central-TV](../Central-TV/README.md).

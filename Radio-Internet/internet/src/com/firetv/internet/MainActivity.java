@@ -11,9 +11,9 @@ public class MainActivity extends Activity{
   if(tv)Ui.setup(this);else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);}
   pointerMode=tv;loadPrefs();build();mediaSession=new WebMediaSession(this);showHome();h.post(tick);
   if(b!=null&&!b.getBoolean("home",true)){String u=b.getString("url","");if(Shields.allowed(u))open(u,false);}
-  else handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.INTERNET),false);
+  else if(!handleCentral(getIntent()))handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.INTERNET),false);
  }
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleVoice(VoiceRouter.incoming(intent,VoiceCommand.App.INTERNET),false);}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!handleCentral(intent))handleVoice(VoiceRouter.incoming(intent,VoiceCommand.App.INTERNET),false);}
  @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("home",home);b.putString("url",currentUrl);}
  private void updateClock(){
   Locale pt=new Locale("pt","BR");Date now=new Date();SimpleDateFormat f=new SimpleDateFormat("HH:mm",pt),day=new SimpleDateFormat("EEEE, dd 'de' MMMM",pt);TimeZone zone=TimeZone.getTimeZone("America/Sao_Paulo");f.setTimeZone(zone);day.setTimeZone(zone);
@@ -144,7 +144,18 @@ public class MainActivity extends Activity{
  private void open(String u,boolean newTab){if(protectOn&&Shields.block(u)){blockNotice();return;}if(!Shields.allowed(u)){Ui.toast(this,"Endereço não permitido.");return;}if(newTab||activeTab<0){if(tabs.size()>=8){Ui.toast(this,"Feche uma aba antes de abrir outra.");return;}tabs.add(u);activeTab=tabs.size()-1;resetHistory=true;}else tabs.set(activeTab,u);currentUrl=u;allowedOnce=u;lastGesture=SystemClock.elapsedRealtime();gestureHost=Shields.host(u);showWeb();if(mediaSession!=null)mediaSession.reset();configureDocumentShield();web.loadUrl(u);}
  private void handleVoice(VoiceCommand command,boolean userRequested){
   if(command==null)return;if(VoiceRouter.forward(this,command,VoiceCommand.App.INTERNET))return;
-  String raw=command.query.trim();if(raw.isEmpty()){if(!home)showHome();return;}
+  handleLocalVoice(command.query,userRequested);
+ }
+ /** Explicit central command: no heuristic forwarding to another APK. */
+ private boolean handleCentral(Intent i){
+  if(i==null||!"com.firetv.central.OPEN".equals(i.getAction()))return false;
+  String raw=i.getStringExtra(android.app.SearchManager.QUERY);
+  if(raw!=null&&raw.length()<=240)handleLocalVoice(raw,true);
+  return true;
+ }
+ private void handleLocalVoice(String query,boolean userRequested){
+  String raw=query.trim();if(raw.isEmpty()){if(!home)showHome();return;}
+  raw=raw.replaceFirst("(?iu)^multinacionais\\b","Multicanais");
   String n=VoiceCommand.norm(raw);
   if(n.matches("multicanais(?: (?:hd|im|1|2))?")){openFavorite(n.endsWith(" im")||n.endsWith(" 2")?2:1);return;}
   if(n.matches("fute ?max")){openFavorite(3);return;}
@@ -163,7 +174,7 @@ public class MainActivity extends Activity{
  private void siteOptions(){String host=Shields.host(currentUrl);String[] a={"Pesquisar ou abrir endereço","Pesquisar por voz","Abas","Favoritos","Início","Voltar uma página",pointerMode?"Usar foco":"Usar cursor","Recarregar",protectOn?"Desativar proteção global":"Ativar proteção global",except(currentUrl)?"Ativar proteção neste site":"Pausar proteção neste site"};new AlertDialog.Builder(this).setTitle("Internet • "+blocked.get()+" bloqueios").setItems(a,(d,i)->{
   switch(i){case 0:search(false);break;case 1:search(true);break;case 2:showTabs();break;case 3:favoriteList();break;case 4:restoreHomeBar();break;case 5:if(web.canGoBack()&&!resetHistory)web.goBack();else Ui.toast(this,"Sem página anterior");break;case 6:switchMode();break;case 7:web.reload();break;case 8:protectOn=!protectOn;savePrefs();configureDocumentShield();web.reload();break;case 9:if(!host.isEmpty()){if(!exceptions.remove(host))exceptions.add(host);savePrefs();configureDocumentShield();web.reload();}break;}
  }).show();}
- private void settings(){String[] a={protectOn?"Desativar proteção":"Ativar proteção","Verificar atualizações","Limpar cache sem apagar login","Editar atalhos"};new AlertDialog.Builder(this).setTitle("Configurações • "+Budget.mb(Budget.used(this))+" estimados / 100 MB").setItems(a,(x,i)->{if(i==0){protectOn=!protectOn;savePrefs();}if(i==1)ReleaseCheck.check(this,"Internet-0.6.0.apk",true);if(i==2){if(!home){Ui.toast(this,"Volte ao início antes de limpar o cache.");return;}web.clearCache(true);Budget.clear(getCacheDir());Ui.toast(this,"Cache limpo. Cookies preservados.");}if(i==3)favoriteList();}).show();}
+ private void settings(){String[] a={protectOn?"Desativar proteção":"Ativar proteção","Verificar atualizações","Limpar cache sem apagar login","Editar atalhos"};new AlertDialog.Builder(this).setTitle("Configurações • "+Budget.mb(Budget.used(this))+" estimados / 100 MB").setItems(a,(x,i)->{if(i==0){protectOn=!protectOn;savePrefs();}if(i==1)ReleaseCheck.check(this,"Internet-0.7.0.apk",true);if(i==2){if(!home){Ui.toast(this,"Volte ao início antes de limpar o cache.");return;}web.clearCache(true);Budget.clear(getCacheDir());Ui.toast(this,"Cache limpo. Cookies preservados.");}if(i==3)favoriteList();}).show();}
  private void switchMode(){pointerMode=!pointerMode;cursor.setVisibility(pointerMode&&!home?View.VISIBLE:View.GONE);web.requestFocus();}
  private void hideFull(){if(full!=null){webPanel.removeView(full);full=null;cursor.setVisibility(pointerMode&&tv&&!home?View.VISIBLE:View.GONE);if(fullCb!=null){fullCb.onCustomViewHidden();fullCb=null;}}}
  @Override public boolean dispatchKeyEvent(KeyEvent e){
@@ -182,4 +193,5 @@ public class MainActivity extends Activity{
  @Override protected void onStop(){activityVisible=false;if(mediaSession!=null)mediaSession.setVisible(false);super.onStop();}
  @Override protected void onPause(){super.onPause();new Thread(()->android.webkit.CookieManager.getInstance().flush()).start();} @Override protected void onDestroy(){if(mediaSession!=null)mediaSession.release();h.removeCallbacksAndMessages(null);hideFull();if(documentShield!=null)documentShield.remove();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
+
 

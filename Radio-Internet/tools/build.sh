@@ -13,14 +13,17 @@ if [[ ! -f "$KEY" ]]; then
 fi
 for app in ${FIRETV_APP:-radio internet}; do
   if [[ "$app" == radio ]]; then name=Radio; elif [[ "$app" == internet ]]; then name=Internet; else exit 1; fi
+  version="$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'.*/\1/p" "$app/build.gradle" | head -1)"
+  test -n "$version"
   gradle --no-daemon ":$app:assembleRelease"
   unsigned="$PWD/$app/build/outputs/apk/release/$app-release-unsigned.apk"
   test -f "$unsigned"
   "$TOOLS/zipalign" -f -p 4 "$unsigned" "build/$app-aligned.apk"
-  "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias "${FIRETV_ALIAS:-firetv}" --ks-pass "pass:${FIRETV_STOREPASS:-android}" --key-pass "pass:${FIRETV_KEYPASS:-android}" --out "dist/$name-0.6.0.apk" "build/$app-aligned.apk"
-  "$TOOLS/apksigner" verify --verbose --print-certs "dist/$name-0.6.0.apk"
-  "$TOOLS/aapt2" dump badging "dist/$name-0.6.0.apk" > "build/$app-badging.txt"
+  "$TOOLS/apksigner" sign --ks "$KEY" --ks-key-alias "${FIRETV_ALIAS:-firetv}" --ks-pass "pass:${FIRETV_STOREPASS:-android}" --key-pass "pass:${FIRETV_KEYPASS:-android}" --out "dist/$name-$version.apk" "build/$app-aligned.apk"
+  "$TOOLS/apksigner" verify --verbose --print-certs "dist/$name-$version.apk"
+  "$TOOLS/aapt2" dump badging "dist/$name-$version.apk" > "build/$app-badging.txt"
   sed -n '1,20p' "build/$app-badging.txt"
 done
 (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+
 

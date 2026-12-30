@@ -179,11 +179,35 @@
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));
     return true;
   }
+  function tuneExact(query){
+    setup();
+    const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    const name=norm(query);if(!name)return false;
+    const c=context(),matches=[];
+    for(const e of candidates()){
+      if(!c.enabled(e)||!c.visible(e)||c.bottom(e)||editable(e)||e.closest('nav,footer,form,[role=navigation],[role=tablist]'))continue;
+      if(!e.matches('a[href],button,[role=button],[role=link],[onclick]'))continue;
+      if(e.matches('a[href]')){
+        try{const u=new URL(e.getAttribute('href'),location.href);if(u.origin!==location.origin)continue;}catch(_){continue;}
+      }
+      const labels=[e.getAttribute('aria-label'),e.getAttribute('title'),e.textContent].map(norm);
+      if(!labels.includes(name))continue;
+      // Do not treat overlapping parent/child candidates as independent choices.
+      if(matches.some(x=>x.contains(e)))continue;
+      for(let i=matches.length-1;i>=0;i--)if(e.contains(matches[i]))matches.splice(i,1);
+      matches.push(e);
+    }
+    if(matches.length!==1)return false;
+    const e=matches[0],v=c.visible(e),p=center(v),hit=document.elementFromPoint(p.x,p.y);
+    if(!hit||!(e===hit||e.contains(hit)))return false;
+    mark(e,c);e.click();return true;
+  }
   function clear(){if(focused)focused.removeAttribute('data-firetv-focus');focused=null;lastContent=null;cache=null}
   document.addEventListener('focusin',ev=>{const e=ev.target;if(e.matches&&e.matches(SELECTOR)&&isBasic(e)){
     if(focused&&focused!==e)focused.removeAttribute('data-firetv-focus');focused=e;e.setAttribute('data-firetv-focus','true');
     const c=context();if(!c.bottom(e))lastContent=e;
   }},true);
   window.addEventListener('popstate',clear);
-  window.__tvRemote={move,target,focusBottom,search,clear,score};setup();
+  window.__tvRemote={move,target,focusBottom,search,tuneExact,clear,score};setup();
 })();
+

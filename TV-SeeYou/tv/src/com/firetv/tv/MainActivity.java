@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
  private volatile String current=HOME;
  private String shields="",navigation="";
  private ScriptHandler shieldHandler,navHandler;
- private int pageGeneration=0,moveToken=0,queuedKey=0;private String queuedDirection=null,pendingVoice="";
+ private int pageGeneration=0,moveToken=0,queuedKey=0;private String queuedDirection=null,pendingVoice="";private boolean pendingTune=false;private int voiceGeneration=0;private String pendingSelection="";private long selectionDeadline=0;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private boolean local(String u){return u!=null&&u.startsWith("https://")&&Shields.suffix(Shields.host(u),"seeyou.tube");}
  private void say(String s){Ui.toast(this,s);}
@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
   // Preserve the disk cache on startup; trim only above the app budget, off the initial layout path.
   handler.postDelayed(()->{new Thread(()->{if(Budget.cache(this)>75*1048576L)handler.post(()->{if(web!=null&&!loading&&!isFinishing())web.clearCache(true);});}).start();},10000);
   if(b==null||web.restoreState(b)==null)web.loadUrl(HOME);
-  web.requestFocus();if(b==null)handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.TV));else pendingVoice=b.getString("voiceQuery","");
+  web.requestFocus();if(b==null){if(!handleCentral(getIntent()))handleVoice(VoiceRouter.incoming(getIntent(),VoiceCommand.App.TV));}else{pendingVoice=b.getString("voiceQuery","");pendingTune=b.getBoolean("voiceTune",false);}
  }
  private WebResourceResponse empty(){return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
  private void configure(){
@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
     else blocked.incrementAndGet();return true;
    }
    @Override public void onPageStarted(WebView v,String u,Bitmap b){current=u;pageGeneration++;moveToken++;remoteBusy=false;queuedDirection=null;loading=true;}
-   @Override public void onPageFinished(WebView v,String u){loading=false;if(local(u)){if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);}}
+   @Override public void onPageFinished(WebView v,String u){loading=false;if(local(u)){if(!early&&!shields.isEmpty())v.evaluateJavascript(shields,null);if(tv&&!navigation.isEmpty())v.evaluateJavascript(navigation,null);if(!pendingVoice.isEmpty())searchPage(0);else if(!pendingSelection.isEmpty()&&SystemClock.elapsedRealtime()<selectionDeadline){final String q=pendingSelection;final int gen=pageGeneration,token=voiceGeneration;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}}}
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();say("Conexão insegura bloqueada");}
    @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){loading=false;say("Não foi possível conectar ao SeeYou. Volte e tente novamente.");}}
    @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){if(Build.VERSION.SDK_INT>=26){say("A página foi reiniciada para liberar memória.");panel.removeView(v);shieldHandler=null;navHandler=null;v.destroy();web=null;recreate();return true;}return false;}
@@ -101,24 +101,50 @@ public class MainActivity extends Activity {
  }
  private void focusBottom(){if(web!=null)web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.focusBottom() : false",r->{if(!"true".equals(r))say("A barra inferior ainda não está disponível.");});}
  private void handleVoice(VoiceCommand command){
-  if(command==null||VoiceRouter.forward(this,command,VoiceCommand.App.TV))return;if(command.query.isEmpty())return;
-  pendingVoice=command.query;if(!local(current)&&web!=null)web.loadUrl(HOME);else if(!loading)searchPage(0);
+  if(command==null||VoiceRouter.forward(this,command,VoiceCommand.App.TV))return;
+  localVoice(command.query,command.play);
+ }
+ private boolean handleCentral(Intent i){
+  if(i==null||!"com.firetv.central.OPEN".equals(i.getAction()))return false;
+  String q=i.getStringExtra(android.app.SearchManager.QUERY),verb=i.getStringExtra("com.firetv.central.VERB");
+  if(q!=null&&q.length()<=240)localVoice(q,"open".equals(verb)||"tune".equals(verb)||"play".equals(verb));
+  return true;
+ }
+ private void localVoice(String q,boolean tune){
+  voiceGeneration++;pendingSelection="";pendingVoice=q.trim();pendingTune=tune;
+  if(pendingVoice.isEmpty())return;
+  if(!local(current)&&web!=null)web.loadUrl(HOME);else if(!loading)searchPage(0);
  }
  private void searchPage(int attempt){
   if(web==null||pendingVoice.isEmpty()||!local(current))return;
-  final String q=pendingVoice;final int gen=pageGeneration;
+  final String q=pendingVoice;final int gen=pageGeneration,token=voiceGeneration;
   web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.search("+JSONObject.quote(q)+") : false",r->{
-    if(web==null||gen!=pageGeneration||!q.equals(pendingVoice))return;
-    if("true".equals(r)){pendingVoice="";return;}
-    if(attempt<6){handler.postDelayed(()->{if(gen==pageGeneration&&q.equals(pendingVoice))searchPage(attempt+1);},250);}
-    else{pendingVoice="";say("Busca do site indisponível. Abra Buscar na barra inferior.");}
+    if(web==null||gen!=pageGeneration||token!=voiceGeneration||!q.equals(pendingVoice))return;
+    if("true".equals(r)){
+      boolean tune=pendingTune;pendingVoice="";pendingTune=false;
+      if(tune){pendingSelection=q;selectionDeadline=SystemClock.elapsedRealtime()+6000;handler.postDelayed(()->tuneResult(q,gen,token,0),350);}
+      return;
+    }
+    if(attempt<9){handler.postDelayed(()->{if(gen==pageGeneration&&token==voiceGeneration&&q.equals(pendingVoice))searchPage(attempt+1);},350);}
+    else{pendingVoice="";pendingTune=false;say("Busca do site indisponível. Abra Buscar na barra inferior.");}
+  });
+ }
+ private void tuneResult(String q,int gen,int token,int attempt){
+  if(web==null||gen!=pageGeneration||token!=voiceGeneration||!local(current)||!q.equals(pendingSelection))return;
+  if(SystemClock.elapsedRealtime()>=selectionDeadline){pendingSelection="";say("Selecione o canal nos resultados da busca.");return;}
+  web.evaluateJavascript("window.__tvRemote ? window.__tvRemote.tuneExact("+JSONObject.quote(q)+") : false",r->{
+   if(web==null||token!=voiceGeneration||!q.equals(pendingSelection))return;
+   if("true".equals(r)){pendingSelection="";return;}
+   if(gen!=pageGeneration)return;
+   if(attempt<10)handler.postDelayed(()->tuneResult(q,gen,token,attempt+1),350);
+   else{pendingSelection="";say("Selecione o canal nos resultados da busca.");}
   });
  }
  private void voice(){
   try{Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"pt-BR");startActivityForResult(i,17);}
   catch(RuntimeException e){EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Canal, categoria ou comando");new AlertDialog.Builder(this).setTitle("Buscar no SeeYou").setView(field).setPositiveButton("Buscar",(d,i)->handleVoice(VoiceCommand.parse(field.getText().toString(),VoiceCommand.App.TV,false))).setNegativeButton("Cancelar",null).show();}
  }
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleVoice(VoiceRouter.incoming(intent,VoiceCommand.App.TV));}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!handleCentral(intent))handleVoice(VoiceRouter.incoming(intent,VoiceCommand.App.TV));}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==17&&result==RESULT_OK&&data!=null){ArrayList<String> list=data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(list!=null&&!list.isEmpty())handleVoice(VoiceCommand.parse(list.get(0),VoiceCommand.App.TV,false));}}
 
  private void select(){
@@ -137,7 +163,7 @@ public class MainActivity extends Activity {
  @Override public boolean dispatchKeyEvent(KeyEvent e){
   int k=e.getKeyCode();if(web==null)return super.dispatchKeyEvent(e);
   if(k==KeyEvent.KEYCODE_BACK){if(keyboardVisible())return super.dispatchKeyEvent(e);if(e.getAction()==KeyEvent.ACTION_UP)back();return true;}
-  if(full==null&&(k==KeyEvent.KEYCODE_SEARCH||k==KeyEvent.KEYCODE_VOICE_ASSIST)){if(e.getAction()==KeyEvent.ACTION_UP)voice();return true;}
+  if(full==null&&(k==KeyEvent.KEYCODE_SEARCH)){if(e.getAction()==KeyEvent.ACTION_UP)voice();return true;}
   if(tv&&full==null&&k==KeyEvent.KEYCODE_MENU){if(e.getAction()==KeyEvent.ACTION_DOWN){if(e.getRepeatCount()>0)menuLong=true;return true;}if(e.getAction()==KeyEvent.ACTION_UP){if(menuLong)voice();else focusBottom();menuLong=false;return true;}}
   if(!tv||full!=null||keyboardVisible()||!local(current))return super.dispatchKeyEvent(e);
   String dir=k==KeyEvent.KEYCODE_DPAD_UP?"up":k==KeyEvent.KEYCODE_DPAD_DOWN?"down":k==KeyEvent.KEYCODE_DPAD_LEFT?"left":k==KeyEvent.KEYCODE_DPAD_RIGHT?"right":null;
@@ -145,7 +171,8 @@ public class MainActivity extends Activity {
   if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP)select();return true;}
   return super.dispatchKeyEvent(e);
  }
- @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("voiceQuery",pendingVoice);if(web!=null)web.saveState(b);}
+ @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("voiceQuery",pendingVoice);b.putBoolean("voiceTune",pendingTune);if(web!=null)web.saveState(b);}
  @Override protected void onPause(){super.onPause();new Thread(()->CookieManager.getInstance().flush()).start();}
  @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);hideFull();if(shieldHandler!=null)shieldHandler.remove();if(navHandler!=null)navHandler.remove();if(web!=null){web.stopLoading();panel.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }
+

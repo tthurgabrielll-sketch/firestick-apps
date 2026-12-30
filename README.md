@@ -1,14 +1,15 @@
-# Fire Stick — quatro aplicativos atualizados
+# Fire Stick — aplicativos e Central da TV
 
 Os APKs serão publicados na página [Releases](https://github.com/tthurgabrielll-sketch/firestick-apps/releases) somente após a compilação e verificação de assinatura. Os builds são independentes, e as capturas de tela/teste real serão tratadas depois.
 30/12/2026 • Código-fonte para a próxima compilação; repositório de código e compilação de APKs.
 
 | App | Versão | Projeto |
 |---|---|---|
-| Internet | 0.6.0 | Radio-Internet/internet |
+| Internet | 0.7.0 | Radio-Internet/internet |
 | Rádio | 0.6.0 | Radio-Internet/radio |
-| TV (SeeYou) | 0.3.0 | TV-SeeYou/tv |
-| YouTube (SmartTube) | 33.07-firetv.4 | SmartTube/overlay (sobre a revisão upstream fixada) |
+| TV (SeeYou) | 0.4.0 | TV-SeeYou/tv |
+| YouTube (SmartTube) | 33.07-firetv.5 | SmartTube/overlay (sobre a revisão upstream fixada) |
+| Central da TV Bridge | 0.1.0 | Central-TV |
 
 ## Alterações
 - Internet: sem toolbar fixa no topo enquanto navega; menu do controle dá acesso aos mesmos recursos. Retorno pelo histórico, fechamento de abas e saída só na tela inicial. Cache reutilizado, menos trabalho de UI durante navegação e recuperação de falhas da WebView. Proteção anterior preservada.
@@ -23,8 +24,12 @@ Os APKs serão publicados na página [Releases](https://github.com/tthurgabriell
 - Rádio: MediaSession do serviço em primeiro plano anuncia tocar/pausar/parar e estação anterior/próxima; a tela acompanha o estado do serviço. Não anuncia avanço/retrocesso em transmissões ao vivo.
 - Internet: nova sessão Android controla HTMLMediaElement diretamente (play/pause/seek); monitora a página visível, inclui frames de mesma origem e desativa a sessão ao sair da tela. Não simula cliques nos players. Frames de outras origens e players não acessíveis não são garantidos; autoplay pode exigir interação inicial.
 - YouTube: usa a sessão existente do SmartTube/ExoPlayer, mantendo-a ativa no Fire TV mesmo com notificações desativadas. Preserva o fluxo de pesquisa e Amazon Bridge.
-- O SeeYou permanece na versão 0.3.0, sem alteração de código.
+- O Rádio permanece na versão 0.6.0, sem alteração de código nesta revisão.
 - Controles da reprodução em curso são diferentes de abrir um app pelo nome ou buscar conteúdo globalmente: o reconhecimento desses comandos continua dependente do Fire OS/Appstore. Teste físico com Alexa pendente.
+
+## Central da TV — skill privada e bridge
+A Central da TV (quinto APK no repositório, além dos três destinos e do Rádio independente) recebe comandos por HTTPS autenticado e usa intents explícitos para SmartTube, Internet e SeeYou. Exige implantação do relay AWS em conta própria, cadastro da skill Custom pt-BR e vinculação no Fire Stick. A Alexa continua realizando a resolução do nome da skill; não é um interceptador da voz do sistema. O rádio não é destino da Central e seu código foi preservado.
+Consulte [Central-TV/README.md](Central-TV/README.md) para configuração, frases, privacidade, custo potencial e limitações. Nenhum recurso AWS foi criado automaticamente. O aplicativo pode exigir autorização do Fire OS para abertura em segundo plano; teste físico e validação da skill pendentes. O SeeYou tenta abrir resultado de canal visível, único e exatamente correspondente; caso contrário oferece busca para seleção manual.
 
 ## Comandos implementados no roteador
 - “Alexa, abra o YouTube” → SmartTube.
@@ -43,4 +48,5 @@ PASS (revisão Alexa): teste simulado do controle HTMLMediaElement, sintaxe Java
 PENDENTE: compilação Android SDK/Gradle, assinatura de APKs, instalação em Fire TV, teste de voz Alexa global, teste do site SeeYou real, medição do tempo de vídeo, auditoria ao vivo do rádio. O ambiente desta revisão não possui SDK Android, Gradle nem acesso direto às fontes. Não se inventaram resultados de rede. As estações inicialmente salvas são mantidas até auditoria ou falha real; não foi possível afirmar que todas as estações atuais tocam. Nenhuma promessa de 100% de bloqueio de anúncios ou ausência de travamentos.
 ## Próxima etapa
 Consulte os READMEs de cada projeto. Radio-Internet e TV-SeeYou têm workflows de compilação disponíveis em .github/workflows; SmartTube usa overlay reproduzível sobre a revisão upstream fixada, com fonte completa preservada na Biblioteca. Versões anteriores foram preservadas na Biblioteca. Não inclua credenciais nem chaves no GitHub. Use a mesma chave da instalação anterior para atualizar sem perder dados. A consulta de atualizações do Rádio/Internet permanece desativada nesta revisão. Baixe APKs somente em Releases deste repositório. Os testes visuais e de reprodução serão feitos depois da compilação.
+
 

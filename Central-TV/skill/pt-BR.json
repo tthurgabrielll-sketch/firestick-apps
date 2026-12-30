@@ -1,0 +1,20 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "central da tv",
+      "intents": [
+        {"name":"AMAZON.HelpIntent","samples":[]},
+        {"name":"AMAZON.CancelIntent","samples":[]},
+        {"name":"AMAZON.StopIntent","samples":[]},
+        {"name":"AMAZON.NavigateHomeIntent","samples":[]},
+        {"name":"OpenIntent","slots":[{"name":"query","type":"AMAZON.SearchQuery"}],"samples":["abra {query}","abre {query}","abrir {query}","acesse {query}","vai para {query}"]},
+        {"name":"PlayIntent","slots":[{"name":"query","type":"AMAZON.SearchQuery"}],"samples":["toque {query}","toca {query}","reproduza {query}","coloque {query}","tocar {query}"]},
+        {"name":"SearchIntent","slots":[{"name":"query","type":"AMAZON.SearchQuery"}],"samples":["pesquise {query}","procure {query}","busque {query}","encontre {query}","pesquisar {query}"]},
+        {"name":"TuneIntent","slots":[{"name":"query","type":"AMAZON.SearchQuery"}],"samples":["sintonize {query}","sintoniza {query}","assista {query}","mude para {query}"]},
+        {"name":"PairIntent","slots":[{"name":"code","type":"AMAZON.NUMBER"}],"samples":["vincule o código {code}","vincular código {code}","conectar com código {code}"]},
+        {"name":"StatusIntent","slots":[],"samples":["status","está conectada","como está a conexão","verifique a conexão"]}
+      ],
+      "types":[]
+    }
+  }
+}
