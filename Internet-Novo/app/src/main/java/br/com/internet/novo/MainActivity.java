@@ -6,6 +6,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -21,47 +23,51 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.*;
-import java.net.URLEncoder;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int BG=0xff071018, PANEL=0xff12232d, TEXT=0xfff3f8fa, MUTED=0xffa8bac4, ACCENT=0xff72e3df;
+    private static final int BG=0xff0a101c, PANEL=0xff192637, TEXT=0xfff6f8fc, MUTED=0xffb9c8d8, ACCENT=0xff83deef;
+    private static final String GOOGLE_HOME="https://www.google.com/";
     private static final String[][] SHORTCUTS={
-        {"Google","google.com","G","#134C46","https://www.google.com/"},
-        {"YouTube","youtube.com","▶","#74292F","https://www.youtube.com/"},
-        {"FuteMAX","futemax.healthcare","F","#1C573A","https://futemax.healthcare/"},
-        {"Multicanais","multicanais.im","M","#4D386B","https://multicanais.im/"},
-        {"Multicanais HD","multicanaishd.download","M","#174D75","https://multicanaishd.download/"},
-        {"Pobreflix","pobreflixtv.services","P","#542D73","https://www.pobreflixtv.services/"},
-        {"Filme Favoritos","filmefavoritos.com","F","#632D49","https://filmefavoritos.com/"},
-        {"Pobreflix MBA","pobreflix.mba","P","#6D302F","https://www.pobreflix.mba/"}
+        {"YouTube","youtube.com","▶","#CF3141","https://www.youtube.com/"},
+        {"FuteMAX","futemax.healthcare","F","#25985D","https://futemax.healthcare/"},
+        {"Multicanais","multicanais.im","M","#8B61CE","https://multicanais.im/"},
+        {"Multicanais HD","multicanaishd.download","HD","#307FBD","https://multicanaishd.download/"},
+        {"Pobreflix","pobreflixtv.services","P","#A064CF","https://www.pobreflixtv.services/"},
+        {"Filme Favoritos","filmefavoritos.com","F","#C94A7A","https://filmefavoritos.com/"},
+        {"Pobreflix MBA","pobreflix.mba","P+","#CB5D50","https://www.pobreflix.mba/"}
     };
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final AtomicInteger blockedRequests=new AtomicInteger(), blockedNav=new AtomicInteger(), blockedPopups=new AtomicInteger();
     private FrameLayout root, webFrame, videoFrame;
     private LinearLayout home, browser, toolbar;
-    private EditText homeAddress, address;
-    private TextView status;
+    private TextView status, currentHost;
     private ProgressBar loading;
     private WebView web;
     private CursorLayer cursor;
-    private View firstCard, homeButton, webProtection;
+    private View firstCard, homeButton, webProtection, browserSearch, browserRefresh, browserFullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private String lastAllowed="", expected="", guardJs="";
     private boolean browsing, firstLoad, documentStart, confirmPending;
     private float pointerX=-1,pointerY=-1;
+    private final ExecutorService storageWorker=Executors.newSingleThreadExecutor();
+    private boolean destroyed, storageScanning, storagePressure, mediaCheckPending, cleanupPending;
+    private long storageTotal=-1L, storageCache=-1L, lastCleanup=-1L;
+    private boolean storageEstimated=true;
     private final Runnable cacheTask=new Runnable(){public void run(){
-        if(web!=null && !browsing && folderBytes(getCacheDir(),0)>150L*1024*1024) web.clearCache(true);
-        handler.postDelayed(this,120000L);
+        if(destroyed)return;
+        requestStorageScan();
+        handler.postDelayed(this,30000L);
     }};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -73,7 +79,6 @@ public final class MainActivity extends Activity {
             guardJs=out.toString("UTF-8");
         }catch(IOException e){guardJs="";}
         buildHome(); buildBrowser(); showHome(false);
-        handler.postDelayed(cacheTask,120000L);
     }
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(
         View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
@@ -89,86 +94,139 @@ public final class MainActivity extends Activity {
     private GradientDrawable shape(int bg,float radius,int stroke,int strokeColor) {
         GradientDrawable d=new GradientDrawable();d.setColor(bg);d.setCornerRadius(dp(radius));if(stroke>0)d.setStroke(dp(stroke),strokeColor);return d;
     }
+    private int blend(int a,int b,float fraction){
+        return Color.rgb(Math.round(Color.red(a)*(1-fraction)+Color.red(b)*fraction),
+            Math.round(Color.green(a)*(1-fraction)+Color.green(b)*fraction),
+            Math.round(Color.blue(a)*(1-fraction)+Color.blue(b)*fraction));
+    }
+    private GradientDrawable panelGradient(int brand,boolean focused){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{
+            blend(PANEL,brand,focused?.55f:.33f),blend(BG,brand,focused?.28f:.13f)});
+        d.setCornerRadius(dp(18));d.setStroke(dp(focused?3:1),focused?ACCENT:blend(PANEL,brand,.38f));return d;
+    }
     private StateListDrawable focusBackground(int color,float radius) {
         StateListDrawable d=new StateListDrawable();
-        d.addState(new int[]{android.R.attr.state_focused},shape(0xff264a52,radius,3,ACCENT));
-        d.addState(new int[]{android.R.attr.state_pressed},shape(0xff335b63,radius,3,ACCENT));
-        d.addState(new int[]{},shape(color,radius,1,0xff29414a));return d;
-    }
-    private TextView button(String title, View.OnClickListener listener) {
-        TextView b=text(title,15,TEXT,true); b.setGravity(Gravity.CENTER);b.setPadding(dp(15),dp(10),dp(15),dp(10));
-        b.setBackground(focusBackground(PANEL,12)); b.setFocusable(true);b.setClickable(true);b.setOnClickListener(listener);b.setId(View.generateViewId());return b;
+        d.addState(new int[]{android.R.attr.state_focused},shape(0xff2c5265,radius,3,ACCENT));
+        d.addState(new int[]{android.R.attr.state_pressed},shape(0xff355a6c,radius,3,ACCENT));
+        d.addState(new int[]{},shape(color,radius,1,0xff34465d));return d;
     }
     private TextClock clock(int size){
         TextClock c=new TextClock(this);c.setFormat12Hour("HH:mm");c.setFormat24Hour("HH:mm");
         c.setTextSize(size);c.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));c.setTextColor(TEXT);
         c.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);c.setIncludeFontPadding(false);return c;
     }
-    private EditText addressField(){
-        EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(TEXT);e.setHintTextColor(MUTED);
-        e.setTextSize(16);e.setSelectAllOnFocus(true);e.setPadding(dp(16),dp(5),dp(16),dp(5));
-        e.setBackground(focusBackground(PANEL,12));e.setHint("Pesquisar ou digitar endereço");
-        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        e.setImeOptions(EditorInfo.IME_ACTION_GO); e.setId(View.generateViewId());
-        e.setOnEditorActionListener((v,action,event)->{
-            if(action==EditorInfo.IME_ACTION_GO || (event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER)){
-                openInput(e.getText().toString());return true;
-            }return false;});
-        return e;
+    private final class ToolIcon extends View {
+        final String kind; final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+        ToolIcon(String kind,String label,View.OnClickListener action){
+            super(MainActivity.this);this.kind=kind;setId(View.generateViewId());setContentDescription(label);
+            setClickable(true);setFocusable(true);setBackground(focusBackground(PANEL,13));setOnClickListener(action);
+        }
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);canvas.save();float size=Math.min(getWidth(),getHeight())*.51f;
+            canvas.translate((getWidth()-size)/2f,(getHeight()-size)/2f);canvas.scale(size/24f,size/24f);
+            ink.setColor(TEXT);ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(2.1f);
+            ink.setStrokeCap(Paint.Cap.ROUND);ink.setStrokeJoin(Paint.Join.ROUND);
+            Path path=new Path();
+            switch(kind){
+                case "search":canvas.drawCircle(10,10,6.7f,ink);canvas.drawLine(15,15,21,21,ink);break;
+                case "home":
+                    path.moveTo(2.5f,11);path.lineTo(12,3);path.lineTo(21.5f,11);
+                    path.moveTo(5,10);path.lineTo(5,21);path.lineTo(10,21);path.lineTo(10,15);path.lineTo(14,15);
+                    path.lineTo(14,21);path.lineTo(19,21);path.lineTo(19,10);canvas.drawPath(path,ink);break;
+                case "refresh":
+                    canvas.drawArc(new RectF(3,3,21,21),-35,295,false,ink);
+                    path.moveTo(21,3);path.lineTo(21,9);path.lineTo(15,9);canvas.drawPath(path,ink);break;
+                case "shield":
+                    path.moveTo(12,2);path.lineTo(21,6);path.lineTo(20,14);path.quadTo(18,20,12,22);
+                    path.quadTo(6,20,4,14);path.lineTo(3,6);path.close();canvas.drawPath(path,ink);
+                    ink.setColor(ACCENT);path.reset();path.moveTo(8,12);path.lineTo(11,15);path.lineTo(16,9);canvas.drawPath(path,ink);break;
+                case "fullscreen":
+                    path.moveTo(3,9);path.lineTo(3,3);path.lineTo(9,3);path.moveTo(15,3);path.lineTo(21,3);path.lineTo(21,9);
+                    path.moveTo(21,15);path.lineTo(21,21);path.lineTo(15,21);path.moveTo(9,21);path.lineTo(3,21);path.lineTo(3,15);
+                    canvas.drawPath(path,ink);break;
+            }
+            canvas.restore();
+        }
     }
-    private void buildHome() {
-        home=vertical();home.setPadding(dp(32),dp(20),dp(32),dp(22));root.addView(home,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout header=horizontal();home.addView(header,new LinearLayout.LayoutParams(-1,dp(52)));
-        TextView name=text("Internet",30,TEXT,true);header.addView(name,new LinearLayout.LayoutParams(0,-1,1));name.setGravity(Gravity.CENTER_VERTICAL);
-        TextView shield=button("Proteção ativa",v->showProtection());header.addView(shield,new LinearLayout.LayoutParams(-2,dp(44)));
-        TextClock time=clock(44);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(155),-1);cp.leftMargin=dp(20);header.addView(time,cp);
-        LinearLayout search=horizontal();LinearLayout.LayoutParams searchP=new LinearLayout.LayoutParams(-1,dp(48));searchP.topMargin=dp(12);home.addView(search,searchP);
-        homeAddress=addressField();search.addView(homeAddress,new LinearLayout.LayoutParams(0,-1,1));
-        TextView go=button("Abrir",v->openInput(homeAddress.getText().toString()));LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(dp(105),-1);gp.leftMargin=dp(10);search.addView(go,gp);
-        TextView label=text("Atalhos",19,MUTED,true);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(29));lp.topMargin=dp(13);home.addView(label,lp);
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        View[][] cards=new View[2][4];
-        for(int r=0;r<2;r++){
-            LinearLayout row=horizontal();LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,0,1);if(r>0)rp.topMargin=dp(9);home.addView(row,rp);
-            for(int col=0;col<4;col++){
-                String[] item=SHORTCUTS[r*4+col];LinearLayout tile=vertical();tile.setGravity(Gravity.CENTER_VERTICAL);
-                tile.setPadding(dp(13),dp(7),dp(10),dp(7));tile.setBackground(focusBackground(Color.parseColor(item[3]),14));
-                tile.setId(View.generateViewId());tile.setFocusable(true);tile.setClickable(true);
-                tile.setContentDescription(item[0]+", "+item[1]);
-                TextView glyph=text(item[2],29,TEXT,true);tile.addView(glyph,new LinearLayout.LayoutParams(-1,0,1));glyph.setGravity(Gravity.CENTER_VERTICAL);
-                TextView title=text(item[0],17,TEXT,true);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title);
-                TextView domain=text(item[1],10,0xffdfebef,false);domain.setMaxLines(1);domain.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams dp2=new LinearLayout.LayoutParams(-1,-2);dp2.topMargin=dp(4);tile.addView(domain,dp2);
-                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-1,1);if(col>0)tp.leftMargin=dp(9);row.addView(tile,tp);
-                tile.setOnClickListener(v->openDirect(item[4]));cards[r][col]=tile;
+    private View makeTile(String[] item){
+        int brand=Color.parseColor(item[3]);LinearLayout tile=vertical();tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(10),dp(7),dp(10),dp(7));StateListDrawable state=new StateListDrawable();
+        state.addState(new int[]{android.R.attr.state_focused},panelGradient(brand,true));
+        state.addState(new int[]{android.R.attr.state_pressed},panelGradient(brand,true));
+        state.addState(new int[]{},panelGradient(brand,false));tile.setBackground(state);
+        tile.setId(View.generateViewId());tile.setFocusable(true);tile.setClickable(true);
+        tile.setContentDescription(item[0]+", "+item[1]);tile.setElevation(dp(2));
+        tile.setOnFocusChangeListener((view,focused)->view.setElevation(dp(focused?7:2)));
+        TextView glyph=text(item[2],item[2].length()>1?22:29,Color.WHITE,true);glyph.setGravity(Gravity.CENTER);
+        glyph.setBackground(shape(brand,14,0,0));
+        LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(49),dp(49));badge.bottomMargin=dp(7);tile.addView(glyph,badge);
+        TextView title=text(item[0],17,TEXT,true);title.setGravity(Gravity.CENTER);title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(title,new LinearLayout.LayoutParams(-1,-2));
+        TextView domain=text(item[1],11,MUTED,false);domain.setGravity(Gravity.CENTER);domain.setMaxLines(1);
+        domain.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams d=new LinearLayout.LayoutParams(-1,-2);d.topMargin=dp(4);tile.addView(domain,d);
+        tile.setOnClickListener(v->openDirect(item[4]));return tile;
+    }
+    private void buildHome(){
+        home=vertical();home.setPadding(dp(30),dp(18),dp(30),dp(23));
+        home.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff192b43,BG,0xff09111e}));
+        root.addView(home,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout header=horizontal();home.addView(header,new LinearLayout.LayoutParams(-1,dp(67)));
+        TextView name=text("Internet",34,TEXT,true);name.setGravity(Gravity.CENTER_VERTICAL);header.addView(name,new LinearLayout.LayoutParams(0,-1,1));
+        ToolIcon google=new ToolIcon("search","Pesquisar no Google",v->openDirect(GOOGLE_HOME));
+        header.addView(google,new LinearLayout.LayoutParams(dp(59),dp(54)));
+        ToolIcon shield=new ToolIcon("shield","Proteção e armazenamento",v->showProtection());
+        LinearLayout.LayoutParams sh=new LinearLayout.LayoutParams(dp(54),dp(54));sh.leftMargin=dp(10);header.addView(shield,sh);
+        TextClock time=clock(47);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(158),-1);cp.leftMargin=dp(17);header.addView(time,cp);
+        View[][] cards={new View[4],new View[3]};int index=0;
+        for(int r=0;r<cards.length;r++){
+            LinearLayout row=horizontal();LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,0,1);
+            rp.topMargin=dp(r==0?19:13);home.addView(row,rp);
+            for(int c=0;c<cards[r].length;c++){
+                View tile=makeTile(SHORTCUTS[index++]);cards[r][c]=tile;
+                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-1,1);if(c>0)tp.leftMargin=dp(12);row.addView(tile,tp);
             }
         }
         firstCard=cards[0][0];
-        for(int r=0;r<2;r++)for(int c=0;c<4;c++){
-            View v=cards[r][c];v.setNextFocusUpId(r==0?homeAddress.getId():cards[r-1][c].getId());
-            if(r==0)v.setNextFocusDownId(cards[1][c].getId());
-            else v.setNextFocusDownId(v.getId());
-            v.setNextFocusLeftId(cards[r][Math.max(0,c-1)].getId());v.setNextFocusRightId(cards[r][Math.min(3,c+1)].getId());
+        for(int r=0;r<cards.length;r++)for(int c=0;c<cards[r].length;c++){
+            View v=cards[r][c];v.setNextFocusLeftId(cards[r][Math.max(0,c-1)].getId());
+            v.setNextFocusRightId(cards[r][Math.min(cards[r].length-1,c+1)].getId());
+            if(r==0){v.setNextFocusUpId(c==3?shield.getId():google.getId());
+                v.setNextFocusDownId(cards[1][Math.round(c*2f/3f)].getId());}
+            else {v.setNextFocusUpId(cards[0][Math.round(c*3f/2f)].getId());v.setNextFocusDownId(v.getId());}
         }
-        homeAddress.setNextFocusDownId(firstCard.getId());go.setNextFocusDownId(cards[0][3].getId());shield.setNextFocusDownId(homeAddress.getId());
+        google.setNextFocusRightId(shield.getId());google.setNextFocusLeftId(google.getId());
+        google.setNextFocusDownId(cards[0][2].getId());shield.setNextFocusLeftId(google.getId());
+        shield.setNextFocusRightId(shield.getId());shield.setNextFocusDownId(cards[0][3].getId());
     }
     private void buildBrowser(){
         browser=vertical();browser.setBackgroundColor(BG);root.addView(browser,new FrameLayout.LayoutParams(-1,-1));
-        toolbar=horizontal();toolbar.setPadding(dp(10),dp(6),dp(10),dp(6));toolbar.setBackgroundColor(0xff0a151e);
-        browser.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(57)));
-        homeButton=button("Início",v->showHome(true));toolbar.addView(homeButton,new LinearLayout.LayoutParams(-2,-1));
-        address=addressField();LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(0,-1,1);ap.leftMargin=dp(8);toolbar.addView(address,ap);
-        TextView refresh=button("Recarregar",v->{if(web!=null){web.reload();focusPage();}});addTool(refresh);
-        webProtection=button("Proteção",v->showProtection());addTool(webProtection);
-        TextView hide=button("Tela cheia",v->{toolbar.setVisibility(View.GONE);focusPage();});addTool(hide);
-        TextClock time=clock(25);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(92),-1);cp.leftMargin=dp(10);toolbar.addView(time,cp);
+        toolbar=horizontal();toolbar.setPadding(dp(14),dp(5),dp(14),dp(5));toolbar.setBackgroundColor(0xff101b2a);
+        browser.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(53)));
+        homeButton=new ToolIcon("home","Início",v->showHome(true));addTool(homeButton,0);
+        browserSearch=new ToolIcon("search","Pesquisar no Google",v->openDirect(GOOGLE_HOME));addTool(browserSearch,8);
+        browserRefresh=new ToolIcon("refresh","Recarregar",v->{if(web!=null){web.reload();focusPage();}});addTool(browserRefresh,8);
+        currentHost=text("",15,MUTED,false);currentHost.setSingleLine(true);currentHost.setGravity(Gravity.CENTER_VERTICAL);
+        currentHost.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams hostP=new LinearLayout.LayoutParams(0,-1,1);hostP.leftMargin=dp(14);toolbar.addView(currentHost,hostP);
+        webProtection=new ToolIcon("shield","Proteção e armazenamento",v->showProtection());addTool(webProtection,8);
+        browserFullscreen=new ToolIcon("fullscreen","Tela cheia",v->{toolbar.setVisibility(View.GONE);focusPage();});addTool(browserFullscreen,8);
+        TextClock time=clock(27);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(91),-1);cp.leftMargin=dp(13);toolbar.addView(time,cp);
+        View[] controls={homeButton,browserSearch,browserRefresh,webProtection,browserFullscreen};
+        for(int i=0;i<controls.length;i++){
+            controls[i].setNextFocusLeftId(controls[Math.max(0,i-1)].getId());
+            controls[i].setNextFocusRightId(controls[Math.min(controls.length-1,i+1)].getId());
+        }
         loading=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);loading.setMax(100);loading.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
         browser.addView(loading,new LinearLayout.LayoutParams(-1,dp(2)));loading.setVisibility(View.INVISIBLE);
         webFrame=new FrameLayout(this);browser.addView(webFrame,new LinearLayout.LayoutParams(-1,0,1));createWeb();
-        status=text("",13,TEXT,false);status.setGravity(Gravity.CENTER);status.setPadding(dp(12),dp(8),dp(12),dp(8));status.setBackground(shape(0xe6213942,10,0,0));
-        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);sp.bottomMargin=dp(16);webFrame.addView(status,sp);status.setVisibility(View.GONE);
-        browser.setVisibility(View.GONE);
+        status=text("",13,TEXT,false);status.setGravity(Gravity.CENTER);status.setPadding(dp(12),dp(8),dp(12),dp(8));
+        status.setBackground(shape(0xe6213942,10,0,0));
+        FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        sp.bottomMargin=dp(16);webFrame.addView(status,sp);status.setVisibility(View.GONE);browser.setVisibility(View.GONE);
     }
-    private void addTool(View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-1);p.leftMargin=dp(7);toolbar.addView(v,p);}
+    private void addTool(View view,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(46),-1);p.leftMargin=dp(margin);toolbar.addView(view,p);}
+    private void updateHost(String url){if(currentHost!=null)currentHost.setText(Protection.host(url));}
     private void createWeb(){
         web=new WebView(this);web.setId(View.generateViewId());web.setBackgroundColor(BG);
         web.setFocusable(true);web.setFocusableInTouchMode(true);webFrame.addView(web,new FrameLayout.LayoutParams(-1,-1));
@@ -181,7 +239,7 @@ public final class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(false);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
         s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
+        s.setCacheMode(storagePressure?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         documentStart=false;
@@ -210,7 +268,7 @@ public final class MainActivity extends Activity {
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
-                lastAllowed=url;expected="";address.setText(url);loading.setVisibility(View.VISIBLE);
+                lastAllowed=url;expected="";updateHost(url);loading.setVisibility(View.VISIBLE);
                 if(!documentStart&&!guardJs.isEmpty())v.evaluateJavascript(guardJs,null);
             }
             @Override public void onPageFinished(WebView v,String url){
@@ -218,11 +276,11 @@ public final class MainActivity extends Activity {
                 if(!documentStart&&!guardJs.isEmpty())v.evaluateJavascript(guardJs,null);
                 if(firstLoad&&Protection.isHttps(url)){v.clearHistory();firstLoad=false;}
                 loading.setVisibility(View.INVISIBLE);
-                if(!address.hasFocus())address.setText(url);
+                updateHost(url);maybeCleanStorage();
             }
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();if(browsing) notice("Conexão insegura bloqueada");}
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame()){loading.setVisibility(View.INVISIBLE);notice("Página indisponível. Tente recarregar ou outro endereço.");}
+                if(r.isForMainFrame()){loading.setVisibility(View.INVISIBLE);notice("Página indisponível. Tente recarregar ou pesquisar no Google.");}
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 if(web==v){webFrame.removeView(v);webFrame.removeView(cursor);v.destroy();createWeb();
@@ -250,7 +308,7 @@ public final class MainActivity extends Activity {
             @Override public void onHideCustomView(){exitVideo();}
         });
         web.setDownloadListener((url,userAgent,disposition,mime,len)->notice("Downloads automáticos bloqueados"));
-        homeButton.setNextFocusDownId(web.getId());address.setNextFocusDownId(web.getId());webProtection.setNextFocusDownId(web.getId());
+        for(View v:new View[]{homeButton,browserSearch,browserRefresh,webProtection,browserFullscreen})v.setNextFocusDownId(web.getId());
     }
     @android.annotation.TargetApi(24) private void installServiceWorkerGuard(){
         try{
@@ -280,19 +338,12 @@ public final class MainActivity extends Activity {
         }else {blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");}
         return true;
     }
-    private void openInput(String value){
-        String q=value.trim();if(q.isEmpty()){openDirect("https://www.google.com/");return;}
-        if(q.startsWith("http://"))q="https://"+q.substring(7);
-        if(q.startsWith("https://")){openDirect(q);return;}
-        if(!q.contains(" ")&&q.contains(".")&&!q.contains(":")){openDirect("https://"+q);return;}
-        try{openDirect("https://www.google.com/search?q="+URLEncoder.encode(q,"UTF-8"));}catch(Exception ignored){}
-    }
     private void openDirect(String url){
         if(!Protection.isHttps(url)||Protection.blockResource(url)){notice("Endereço não permitido");return;}
         hideKeyboard();boolean entering=!browsing;browsing=true;
         firstLoad=entering;lastAllowed=url;expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
         web.onResume();web.stopLoading();if(entering){pointerX=-1;pointerY=-1;}
-        address.setText(url);web.loadUrl(url);focusPage();
+        updateHost(url);web.loadUrl(url);focusPage();
     }
     private void hideKeyboard(){
         View f=getCurrentFocus();if(f!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(f.getWindowToken(),0);
@@ -301,12 +352,12 @@ public final class MainActivity extends Activity {
     private void showHome(boolean stop){
         exitVideo();hideKeyboard();browsing=false;expected="";lastAllowed="";confirmPending=false;
         if(web!=null&&stop){web.stopLoading();web.loadUrl("about:blank");web.clearHistory();web.onPause();}
-        if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();
+        if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();maybeCleanStorage();requestStorageScan();
     }
     private void exitVideo(){
         if(videoFrame==null)return;root.removeView(videoFrame);videoFrame=null;
         WebChromeClient.CustomViewCallback cb=fullscreenCallback;fullscreenCallback=null;if(cb!=null)cb.onCustomViewHidden();
-        if(browsing){browser.setVisibility(View.VISIBLE);focusPage();}immersive();
+        if(browsing){browser.setVisibility(View.VISIBLE);focusPage();}immersive();maybeCleanStorage();
     }
     private void notice(String s){
         if(!browsing||status==null){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();return;}
@@ -318,9 +369,9 @@ public final class MainActivity extends Activity {
         String detail="Requisições bloqueadas: "+blockedRequests.get()+"\nRedirecionamentos bloqueados: "+blockedNav.get()+
             "\nPop-ups bloqueados: "+blockedPopups.get()+"\n\nFiltro de rede ativo • HTTPS • Cookies de terceiros bloqueados.\n"+
             (documentStart?"Proteção de scripts antes do carregamento.":"Proteção de scripts em modo compatível; o filtro de rede continua ativo.")+
-            "\n\nAnúncios integrados ao próprio vídeo podem escapar do filtro.";
+            "\n\nAnúncios integrados ao próprio vídeo podem escapar do filtro.\n\n"+storageDetail();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Proteção ativa").setMessage(detail)
-            .setPositiveButton("Fechar",(d,w)->{}).setNeutralButton("Limpar cache",(d,w)->{web.clearCache(true);notice("Cache limpo");}).create();
+            .setPositiveButton("Fechar",(d,w)->{}).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).create();
         dialog.show();
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
@@ -347,7 +398,11 @@ public final class MainActivity extends Activity {
         }
         return super.dispatchKeyEvent(e);
     }
-    private void initPointer(){if(pointerX<0||pointerY<0){pointerX=web.getWidth()/2f;pointerY=web.getHeight()/2f;}}
+    private void initPointer(){
+        float w=web.getWidth(),h=web.getHeight();
+        if(pointerX<0||pointerY<0){pointerX=w/2f;pointerY=h/2f;}
+        pointerX=Math.max(0,Math.min(w-1,pointerX));pointerY=Math.max(0,Math.min(h-1,pointerY));
+    }
     private void movePointer(int key,int repeat){
         initPointer();float step=dp(Math.min(65,23+repeat*3)),pad=dp(18);float w=web.getWidth(),h=web.getHeight();
         if(w<2*pad||h<2*pad)return;
@@ -382,8 +437,57 @@ public final class MainActivity extends Activity {
             }showHome(true);return;
         }super.onBackPressed();
     }
-    private long folderBytes(File f,int depth){if(f==null||depth>8)return 0;if(f.isFile())return f.length();long total=0;File[] files=f.listFiles();if(files!=null)for(File x:files){total+=folderBytes(x,depth+1);if(total>160L*1024*1024)break;}return total;}
+    private void requestStorageScan(){
+        if(destroyed||storageScanning)return;storageScanning=true;
+        storageWorker.execute(()->{
+            StorageSupervisor.Snapshot measured=StorageSupervisor.measure(getApplicationContext());
+            handler.post(()->{
+                if(destroyed)return;storageScanning=false;
+                storageTotal=measured.totalBytes;storageCache=measured.cacheBytes;storageEstimated=measured.estimated;
+                boolean newPressure=StoragePolicy.cachePressure(storageTotal,storagePressure);
+                if(newPressure!=storagePressure){
+                    storagePressure=newPressure;
+                    if(web!=null)web.getSettings().setCacheMode(storagePressure?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT);
+                }
+                cleanupPending=StoragePolicy.shouldClean(storageTotal,lastCleanup,SystemClock.elapsedRealtime());
+                maybeCleanStorage();
+            });
+        });
+    }
+    private void maybeCleanStorage(){
+        if(destroyed||web==null||!cleanupPending||videoFrame!=null||mediaCheckPending)return;
+        if(!browsing){performCacheCleanup(false);return;}
+        if(loading==null||loading.getVisibility()==View.VISIBLE)return;
+        final String checkedPage=lastAllowed;
+        mediaCheckPending=true;
+        // Resist interrupting a video or opaque embedded player: defer until home when uncertain.
+        web.evaluateJavascript("(function(){try{return !document.querySelector('iframe') && !Array.prototype.some.call(document.querySelectorAll('video,audio'),function(m){return !m.paused && !m.ended;});}catch(e){return false;}})()",value->{
+            mediaCheckPending=false;
+            if(!destroyed&&cleanupPending&&videoFrame==null&&browsing&&checkedPage.equals(lastAllowed)&&
+                "true".equals(value)&&loading.getVisibility()!=View.VISIBLE)performCacheCleanup(false);
+            else if(!browsing)maybeCleanStorage();
+        });
+    }
+    private void performCacheCleanup(boolean manual){
+        if(destroyed||web==null||(!manual&&videoFrame!=null))return;
+        cleanupPending=false;lastCleanup=SystemClock.elapsedRealtime();
+        // WebView's cache-only API; do not clear cookies, WebStorage, databases, history or preferences.
+        web.clearCache(true);
+        storageWorker.execute(()->StorageSupervisor.clearOwnedTemp(getApplicationContext()));
+        handler.postDelayed(this::requestStorageScan,2200L);
+        if(manual)notice("Cache limpo. Logins e preferências mantidos.");
+    }
+    private String storageDetail(){
+        String used=storageTotal<0?"Medindo…":String.format(new Locale("pt","BR"),"%.1f MB",storageTotal/(1024f*1024f));
+        String cache=storageCache<0?"":String.format(new Locale("pt","BR"),"\nCache detectado: %.1f MB",storageCache/(1024f*1024f));
+        return "Armazenamento"+(storageEstimated?" (estimativa)":"")+": "+used+" / 70 MB"+cache+
+            "\nLimpeza automática do cache e temporários; cookies, sessões e preferências são preservados."+
+            (cleanupPending?"\nLimpeza pendente até um momento seguro.":"")+
+            (storagePressure?"\nModo de economia ativo. Dados necessários podem superar 70 MB.":"");
+    }
+    @Override protected void onStart(){super.onStart();handler.removeCallbacks(cacheTask);handler.post(cacheTask);}
+    @Override protected void onStop(){handler.removeCallbacks(cacheTask);super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();CookieManager.getInstance().flush();}
-    @Override protected void onResume(){super.onResume();if(web!=null&&browsing)web.onResume();immersive();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);exitVideo();if(web!=null){web.stopLoading();webFrame.removeView(web);web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onResume(){super.onResume();if(web!=null&&browsing)web.onResume();immersive();requestStorageScan();}
+    @Override protected void onDestroy(){destroyed=true;storageWorker.shutdownNow();handler.removeCallbacksAndMessages(null);exitVideo();if(web!=null){web.stopLoading();webFrame.removeView(web);web.destroy();web=null;}super.onDestroy();}
 }

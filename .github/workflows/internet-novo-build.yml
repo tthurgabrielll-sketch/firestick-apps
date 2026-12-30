@@ -1,4 +1,4 @@
-name: Internet Novo 1.0 — build e APK
+name: Internet Novo 1.1 — build e APK
 on:
   push:
     branches: [internet-novo-v1]
@@ -35,6 +35,9 @@ jobs:
           javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/Protection.java tests/ProtectionTest.java
           java -cp /tmp/internet-tests br.com.internet.novo.ProtectionTest
           node tests/protection.test.cjs
+          javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/StoragePolicy.java tests/StoragePolicyTest.java
+          java -cp /tmp/internet-tests br.com.internet.novo.StoragePolicyTest
+          node tests/ui-guard.test.cjs
       - name: Compile Android APK
         working-directory: Internet-Novo
         run: gradle --no-daemon :app:assembleRelease
@@ -50,11 +53,11 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -p 4 Internet-Novo/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.0.0.apk "$work/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.0.0.apk
-          "$bt/aapt2" dump badging dist/Internet-Novo-1.0.0.apk | grep "name='br.com.internet.novo' versionCode='1' versionName='1.0.0'"
+          "$bt/apksigner" sign --ks "$work/internet.p12" --ks-key-alias internet-new-test --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/Internet-Novo-1.1.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/Internet-Novo-1.1.0.apk
+          "$bt/aapt2" dump badging dist/Internet-Novo-1.1.0.apk | grep "name='br.com.internet.novo' versionCode='2' versionName='1.1.0'"
           rm -f dist/*.idsig
-          (cd dist && sha256sum Internet-Novo-1.0.0.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum Internet-Novo-1.1.0.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: internet-novo-apk
@@ -64,8 +67,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view internet-novo-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view internet-novo-v1.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; existing APK will not be overwritten."
             exit 1
           fi
-          gh release create internet-novo-v1.0.0 dist/Internet-Novo-1.0.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.0.0 — Fire TV" --prerelease --notes "Novo aplicativo independente. Oito atalhos, relógio, ícone preto e proteção de rede. Candidato assinado com chave temporária; futura atualização poderá exigir reinstalação. Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."
+          gh release create internet-novo-v1.1.0 dist/Internet-Novo-1.1.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internet Novo 1.1.0 — Fire TV" --prerelease --notes "Nova interface TV, sete cartões e lupa que abre a página inicial do Google, relógio grande, proteção preservada e gerenciamento de cache ao atingir aproximadamente 70 MB de uso total. Assinatura temporária diferente da v1.0.0; desinstalação da anterior pode ser necessária (os dados locais dessa versão poderão ser perdidos). Testes unitários e assinatura verificados; validação física e eficácia em sites reais pendentes. Use os sites somente para conteúdo autorizado."

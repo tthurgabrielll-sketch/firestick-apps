@@ -1,13 +1,13 @@
 # Internet — Fire TV (novo aplicativo independente)
 
-Navegador Fire TV nativo com oito atalhos de início informados pelo usuário, incluindo Google e YouTube; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
+Navegador Fire TV nativo v1.1.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
 
 ## Controle remoto
 - Direcionais e OK: grid de início, cursor no navegador, clique e rolagem nas bordas da tela.
 - Menu (☰): foco da barra superior; pressionar novamente com foco na barra oculta os controles.
 - Voltar: sair do vídeo em tela cheia, voltar ao histórico, depois à página de início, e sair do app somente na página de início.
 - Proteção: contadores locais, estado da injeção antecipada e limpeza de cache.
-- Endereço/pesquisa: URL HTTPS ou pesquisa Google. Teclado do sistema. Sem barra inferior.
+- Pesquisa: use a lupa para abrir diretamente https://www.google.com/ e digite no campo da página do Google com o teclado do sistema. Não há campo de pesquisas/endereço na interface do aplicativo. A barra do navegador usa ícones e apenas mostra o domínio atual em texto. Sem barra inferior.
 
 ## Proteção
 - Filtragem nativa de requisições (antes do download) baseada em domínios, caminhos publicitários e sinais explícitos de mídia de anúncios; recursos legítimos na CDN compartilhada são preservados.
@@ -16,7 +16,12 @@ Navegador Fire TV nativo com oito atalhos de início informados pelo usuário, i
 - YouTube: bloqueio de endpoints reconhecidos e remoção de campos explícitos de publicidade e renderizadores da resposta do player antes do consumo. Sem acelerar, mutar ou clicar em “pular anúncio”. Não manipula a taxa de reprodução.
 - Não é possível garantir ausência integral de anúncios, carregamento imediato, compatibilidade de todos os players ou que URLs informadas continuem acessíveis. WebView antigo e anúncios servidos no mesmo fluxo de vídeo podem limitar o filtro. O YouTube muda sem aviso. Não há autenticação Google garantida em WebView. Alguns sites podem recusar navegador embutido, cookies de terceiros ou proteção rigorosa.
 - Não envia estatísticas ou histórico a nenhum servidor do aplicativo. Não instala certificado, VPN, DNS ou interceptação TLS.
-- Cache aparado quando ultrapassa 150 MB com navegador na página inicial; cookies/favoritos não são apagados na limpeza de cache.
+## Armazenamento: orçamento de 70 MB
+- Verificação a cada 30 segundos enquanto o app está visível, em thread de trabalho. Em API 26+, StorageStatsManager mede somente o próprio pacote (APK e dados, incluindo cache; não somamos cache duas vezes). Em versões anteriores ou em caso de erro, usamos estimativa de APK e diretórios privados/específicos do app. Exibição disponível no escudo de proteção.
+- Ao atingir 70 MiB (70 × 1024² bytes), entra em modo de economia de cache e solicita limpeza. Restaura o modo normal ao baixar para 56 MiB, evitando oscilação.
+- Limpeza por WebView.clearCache(true) e apenas o diretório temporário próprio internet-tmp. Não apaga cookies, sessões, histórico, WebStorage, bancos de dados, preferências ou dados de login. Não limpa dados de outros apps.
+- Limpeza automática no início ou quando não há mídia ativa ou quadro incorporado; se houver vídeo, iframe, carregamento ou tela cheia, aguarda um momento mais seguro ou o retorno à página inicial. Intervalo mínimo de 3 minutos entre limpezas automáticas. A política não recarrega a página nem encerra o player.
+- O orçamento é um gatilho, não uma cota rígida: dados persistentes necessários e caches internos podem, em alguns aparelhos, exceder 70 MiB. Não sacrificamos logins ou preferências para forçar um limite impossível. Modo de economia continua ativo quando o uso permanece alto.
 
 ## Build
 JDK 17, SDK 35, Gradle 8.9 e Android Gradle Plugin 8.7.3. Android 5.1/API 22+; código Java, sem bibliotecas nativas (ARM 32/64).
@@ -27,6 +32,9 @@ Executar `gradle :app:assembleRelease` a partir desta pasta. Workflow separado c
 javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/Protection.java tests/ProtectionTest.java
 java -cp /tmp/internet-tests br.com.internet.novo.ProtectionTest
 node tests/protection.test.cjs
+javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/StoragePolicy.java tests/StoragePolicyTest.java
+java -cp /tmp/internet-tests br.com.internet.novo.StoragePolicyTest
+node tests/ui-guard.test.cjs
 ```
 A compilação e os testes unitários não comprovam bloqueio em tempo real em todos os sites. Validação física Fire TV, navegação D-pad, tela cheia, player e velocidade continuam sendo necessárias.
 
