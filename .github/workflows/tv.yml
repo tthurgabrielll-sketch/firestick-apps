@@ -60,7 +60,7 @@ jobs:
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
           fi
-          echo no | avdmanager create avd -n seeyou_tv -k "$image" --force
+          echo "SEEYOU_TV_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Compile debug application and instrumentation (not navigation validation)
         working-directory: TV-SeeYou
         run: gradle --no-daemon :tv:assembleDebug :tv:assembleDebugAndroidTest
@@ -71,8 +71,18 @@ jobs:
           set -euo pipefail
           mkdir -p test-evidence
           emulator="$ANDROID_HOME/emulator/emulator"
+          # Create the AVD in the same step and explicit home used by the emulator.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/seeyou-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image="${SEEYOU_TV_IMAGE:?missing Android TV image}"
+          printf 'no\n' | avdmanager create avd -n seeyou_tv -k "$image" -p "$ANDROID_AVD_HOME/seeyou_tv.avd" --force
+          ls -la "$ANDROID_AVD_HOME"
+          test -f "$ANDROID_AVD_HOME/seeyou_tv.ini"
+          test -f "$ANDROID_AVD_HOME/seeyou_tv.avd/config.ini"
           "$emulator" -version
-          "$emulator" -list-avds
+          "$emulator" -list-avds | tee test-evidence/avds.txt
+          grep -qx seeyou_tv test-evidence/avds.txt
           if "$emulator" -accel-check 2>&1 | tee test-evidence/accel-check.txt | grep -q 'is installed and usable'; then
             accel=on
           elif [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
