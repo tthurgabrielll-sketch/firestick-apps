@@ -1,17 +1,19 @@
 # Internet — Fire TV (novo aplicativo independente)
 
-Navegador Fire TV nativo v1.1.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
+Navegador Fire TV nativo v1.2.0 com sete cartões de sites e uma lupa que abre a página inicial real do Google; relógio grande local em 24 horas; ícone e banner pretos com a palavra Internet. O motor é o Android System WebView instalado no aparelho; o APK não depende do navegador Silk e não inclui transmissões, vídeos, listas IPTV ou conteúdo dos sites. Os endereços são atalhos de navegação, não fontes verificadas. Use apenas conteúdo autorizado.
 
 ## Controle remoto
 - Direcionais e OK: grid de início, cursor no navegador, clique e rolagem nas bordas da tela.
 - Menu (☰): foco da barra superior; pressionar novamente com foco na barra oculta os controles.
-- Voltar: sair do vídeo em tela cheia, voltar ao histórico, depois à página de início, e sair do app somente na página de início.
+- Enquanto o cursor estiver sobre o player, dois toques no OK em até 500 ms tentam a API de tela cheia do vídeo ou de iframe que declara permissão. Se o player apenas aceitar a página inteira, a barra do navegador é ocultada. Primeiro toque é normal, segundo não repete o clique na página. Voltar restaura a barra ou sai do vídeo em tela cheia antes de navegar no histórico.
 - Proteção: contadores locais, estado da injeção antecipada e limpeza de cache.
 - Pesquisa: use a lupa para abrir diretamente https://www.google.com/ e digite no campo da página do Google com o teclado do sistema. Não há campo de pesquisas/endereço na interface do aplicativo. A barra do navegador usa ícones e apenas mostra o domínio atual em texto. Sem barra inferior.
 
 ## Proteção
 - Filtragem nativa de requisições (antes do download) baseada em domínios, caminhos publicitários e sinais explícitos de mídia de anúncios; recursos legítimos na CDN compartilhada são preservados.
 - WebView document-start quando suportado; fallback no WebView antigo. Bloqueio de pop-ups, aplicativos externos, esquemas perigosos, cookies de terceiros, conteúdo misto e SSL inválido. Filtro de Service Worker em API 24+.
+- Publicidade de apostas: filtro de domínios com TLDs/labels identificáveis, redes de anúncios e caminhos publicitários. Links Telegram/encurtadores dos portais informados são bloqueados para evitar os redirecionamentos promocionais observados; outros sites continuam com confirmação de mudança de domínio. Não bloqueia apenas a substring "bet" em nomes comuns.
+- Filtro cosmético independente em JavaScript compatível com WebView antigo, com observação de mudanças do DOM, banners de bônus/Telegram por texto e classes reconhecidas, anúncios em overlays e tratamento de iframes quando o motor permite. Contexto explicitamente publicitário pode ser ocultado; QR code suspeito porém ambíguo recebe apenas aviso, nunca é escaneado ou usado para completar uma verificação. CAPTCHA/Turnstile/reCAPTCHA/hCaptcha legítimos são preservados.
 - Redirecionamentos automáticos para outros domínios são bloqueados; navegação externa por clique requer confirmação. Essa política pode exigir abrir manualmente alguns endereços legítimos. Ações iniciadas pela própria página no mesmo domínio podem não ser distinguíveis de navegação normal.
 - YouTube: bloqueio de endpoints reconhecidos e remoção de campos explícitos de publicidade e renderizadores da resposta do player antes do consumo. Sem acelerar, mutar ou clicar em “pular anúncio”. Não manipula a taxa de reprodução.
 - Não é possível garantir ausência integral de anúncios, carregamento imediato, compatibilidade de todos os players ou que URLs informadas continuem acessíveis. WebView antigo e anúncios servidos no mesmo fluxo de vídeo podem limitar o filtro. O YouTube muda sem aviso. Não há autenticação Google garantida em WebView. Alguns sites podem recusar navegador embutido, cookies de terceiros ou proteção rigorosa.
@@ -35,6 +37,11 @@ node tests/protection.test.cjs
 javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/StoragePolicy.java tests/StoragePolicyTest.java
 java -cp /tmp/internet-tests br.com.internet.novo.StoragePolicyTest
 node tests/ui-guard.test.cjs
+node tests/CosmeticRulesTest.cjs
+javac -d /tmp/internet-tests app/src/main/java/br/com/internet/novo/RemoteGesture.java tests/RemoteGestureTest.java
+java -cp /tmp/internet-tests br.com.internet.novo.RemoteGestureTest
+# Com Chrome/Chromium instalado:
+CHROMIUM_PATH=/usr/bin/google-chrome node tests/ad-player-dom.test.cjs
 ```
 A compilação e os testes unitários não comprovam bloqueio em tempo real em todos os sites. Validação física Fire TV, navegação D-pad, tela cheia, player e velocidade continuam sendo necessárias.
 
@@ -48,3 +55,5 @@ Inspeção passiva das seis páginas iniciais, sem iniciar streams, sem clicar e
 - Pobreflix MBA: scripts dtscout, dtscdn, contadores de terceiros, Tynt, Crowd Control, mrktmtrcs, waust.at, cdn77.srv224.com e Cloudflare Insights.
 
 Os domínios observados foram adicionados ao filtro preventivo de terceiros; a identificação de scripts externos não prova que todos sejam maliciosos ou publicitários. O filtro não bloqueia serviços inteiros de CDN compartilhados. A eficácia no aparelho físico ainda precisa de validação. Novos domínios poderão aparecer.
+
+A versão 1.2 incorpora o relato com banner de bônus e QR code observado após Play. Os testes DOM utilizam páginas sintéticas, sem abrir transmissões reais. A tela cheia do player depende da permissão/API do site e da versão do WebView; em casos incompatíveis permanece disponível o modo de página sem barra.

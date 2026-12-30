@@ -57,7 +57,11 @@ public final class MainActivity extends Activity {
     private CursorLayer cursor;
     private View firstCard, homeButton, webProtection, browserSearch, browserRefresh, browserFullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
-    private String lastAllowed="", expected="", guardJs="";
+    private String lastAllowed="", expected="", guardJs="", cosmeticJs="", fullscreenJs="";
+    private long lastOkAt=-1L;
+    private float lastOkX,lastOkY;
+    private String lastOkPage="";
+    private boolean cosmeticDocumentStart;
     private boolean browsing, firstLoad, documentStart, confirmPending;
     private float pointerX=-1,pointerY=-1;
     private final ExecutorService storageWorker=Executors.newSingleThreadExecutor();
@@ -74,11 +78,19 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
         root=new FrameLayout(this); root.setBackgroundColor(BG); setContentView(root);
-        try(InputStream in=getAssets().open("protection.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
-            byte[] buf=new byte[4096]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n);
-            guardJs=out.toString("UTF-8");
-        }catch(IOException e){guardJs="";}
+        guardJs=readAsset("protection.js");cosmeticJs=readAsset("cosmetic.js");fullscreenJs=readAsset("player-fullscreen.js");
         buildHome(); buildBrowser(); showHome(false);
+    }
+    private String readAsset(String name){
+        try(InputStream in=getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);return out.toString("UTF-8");
+        }catch(IOException ignored){return "";}
+    }
+    private void injectProtectionFallback(WebView target,boolean finished){
+        if(target!=web||!browsing)return;
+        // Separate scripts so a syntax or feature failure in one cannot disable the other.
+        if(!cosmeticJs.isEmpty()&&(!cosmeticDocumentStart||finished))target.evaluateJavascript(cosmeticJs,null);
+        if(!documentStart&&!guardJs.isEmpty())target.evaluateJavascript(guardJs,null);
     }
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(
         View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
@@ -242,7 +254,12 @@ public final class MainActivity extends Activity {
         s.setCacheMode(storagePressure?WebSettings.LOAD_NO_CACHE:WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        documentStart=false;
+        documentStart=false;cosmeticDocumentStart=false;
+        try{
+            if(!cosmeticJs.isEmpty()&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                WebViewCompat.addDocumentStartJavaScript(web,cosmeticJs,Collections.singleton("*"));cosmeticDocumentStart=true;
+            }
+        }catch(RuntimeException ignored){}
         try {
             if(!guardJs.isEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
                 WebViewCompat.addDocumentStartJavaScript(web,guardJs,Collections.singleton("*"));documentStart=true;
@@ -268,12 +285,16 @@ public final class MainActivity extends Activity {
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
-                lastAllowed=url;expected="";updateHost(url);loading.setVisibility(View.VISIBLE);
-                if(!documentStart&&!guardJs.isEmpty())v.evaluateJavascript(guardJs,null);
+                lastAllowed=url;expected="";lastOkAt=-1L;updateHost(url);loading.setVisibility(View.VISIBLE);
+                injectProtectionFallback(v,false);
             }
             @Override public void onPageFinished(WebView v,String url){
                 if(!browsing || "about:blank".equals(url))return;
-                if(!documentStart&&!guardJs.isEmpty())v.evaluateJavascript(guardJs,null);
+                injectProtectionFallback(v,true);
+                if(!cosmeticDocumentStart&&!cosmeticJs.isEmpty()){
+                    final String finishedUrl=url;
+                    handler.postDelayed(()->{if(browsing&&v==web&&finishedUrl.equals(lastAllowed))v.evaluateJavascript(cosmeticJs,null);},1100L);
+                }
                 if(firstLoad&&Protection.isHttps(url)){v.clearHistory();firstLoad=false;}
                 loading.setVisibility(View.INVISIBLE);
                 updateHost(url);maybeCleanStorage();
@@ -341,7 +362,7 @@ public final class MainActivity extends Activity {
     private void openDirect(String url){
         if(!Protection.isHttps(url)||Protection.blockResource(url)){notice("Endereço não permitido");return;}
         hideKeyboard();boolean entering=!browsing;browsing=true;
-        firstLoad=entering;lastAllowed=url;expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
+        firstLoad=entering;lastOkAt=-1L;lastAllowed=url;expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
         web.onResume();web.stopLoading();if(entering){pointerX=-1;pointerY=-1;}
         updateHost(url);web.loadUrl(url);focusPage();
     }
@@ -350,14 +371,14 @@ public final class MainActivity extends Activity {
     }
     private void focusPage(){if(web!=null&&browsing){web.requestFocus();cursor.setVisibility(View.VISIBLE);cursor.invalidate();}}
     private void showHome(boolean stop){
-        exitVideo();hideKeyboard();browsing=false;expected="";lastAllowed="";confirmPending=false;
+        exitVideo();hideKeyboard();lastOkAt=-1L;browsing=false;expected="";lastAllowed="";confirmPending=false;
         if(web!=null&&stop){web.stopLoading();web.loadUrl("about:blank");web.clearHistory();web.onPause();}
         if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();maybeCleanStorage();requestStorageScan();
     }
     private void exitVideo(){
         if(videoFrame==null)return;root.removeView(videoFrame);videoFrame=null;
         WebChromeClient.CustomViewCallback cb=fullscreenCallback;fullscreenCallback=null;if(cb!=null)cb.onCustomViewHidden();
-        if(browsing){browser.setVisibility(View.VISIBLE);focusPage();}immersive();maybeCleanStorage();
+        if(browsing){browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);focusPage();}immersive();maybeCleanStorage();
     }
     private void notice(String s){
         if(!browsing||status==null){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();return;}
@@ -368,8 +389,8 @@ public final class MainActivity extends Activity {
     private void showProtection(){
         String detail="Requisições bloqueadas: "+blockedRequests.get()+"\nRedirecionamentos bloqueados: "+blockedNav.get()+
             "\nPop-ups bloqueados: "+blockedPopups.get()+"\n\nFiltro de rede ativo • HTTPS • Cookies de terceiros bloqueados.\n"+
-            (documentStart?"Proteção de scripts antes do carregamento.":"Proteção de scripts em modo compatível; o filtro de rede continua ativo.")+
-            "\n\nAnúncios integrados ao próprio vídeo podem escapar do filtro.\n\n"+storageDetail();
+            (documentStart&&cosmeticDocumentStart?"Proteção de scripts antes do carregamento, inclusive em frames.":"Proteção de scripts em modo compatível; o filtro de rede continua ativo.")+
+            "\n\nPublicidade de apostas e promoções bloqueadas. Não escaneie QR codes desconhecidos; verificações legítimas são preservadas. Anúncios integrados ao vídeo podem escapar do filtro.\n\n"+storageDetail();
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Proteção ativa").setMessage(detail)
             .setPositiveButton("Fechar",(d,w)->{}).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).create();
         dialog.show();
@@ -390,7 +411,7 @@ public final class MainActivity extends Activity {
                 if(down)movePointer(key,e.getRepeatCount());return true;
             }
             if(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER){
-                if(down&&e.getRepeatCount()==0)clickPointer();return true;
+                if(down&&e.getRepeatCount()==0)confirmPointer();return true;
             }
             if(key==KeyEvent.KEYCODE_PAGE_UP||key==KeyEvent.KEYCODE_PAGE_DOWN){
                 if(down)web.scrollBy(0,key==KeyEvent.KEYCODE_PAGE_UP?-web.getHeight()/2:web.getHeight()/2);return true;
@@ -416,6 +437,29 @@ public final class MainActivity extends Activity {
         if(pointerX>w-pad){web.scrollBy(Math.round(step*2),0);pointerX=w-pad;}
         cursor.setVisibility(View.VISIBLE);cursor.invalidate();
     }
+    private void confirmPointer(){
+        if(web==null||!browsing)return;initPointer();long now=SystemClock.uptimeMillis();
+        if(RemoteGesture.isDoublePress(lastOkAt,now,lastOkX,lastOkY,pointerX,pointerY,dp(10),lastAllowed.equals(lastOkPage))){
+            lastOkAt=-1L;requestPlayerFullscreen();return;
+        }
+        lastOkAt=now;lastOkX=pointerX;lastOkY=pointerY;lastOkPage=lastAllowed;
+        clickPointer();
+    }
+    private void requestPlayerFullscreen(){
+        if(web==null||web.getWidth()<1||web.getHeight()<1||fullscreenJs.isEmpty())return;
+        final WebView current=web;final String page=lastAllowed;
+        double fx=Math.max(0d,Math.min(1d,pointerX/web.getWidth()));
+        double fy=Math.max(0d,Math.min(1d,pointerY/web.getHeight()));
+        // Only a visible video/player region under the cursor is eligible. No simulated play or ad skip.
+        String script=fullscreenJs+"("+Double.toString(fx)+","+Double.toString(fy)+");";
+        web.evaluateJavascript(script,result->{
+            if(!browsing||web!=current||!page.equals(lastAllowed)||videoFrame!=null)return;
+            if(!"\"not-player\"".equals(result)&&result!=null&&
+                (result.contains("fullscreen-requested")||result.contains("fullscreen-active")||result.contains("player-fallback"))){
+                toolbar.setVisibility(View.GONE);focusPage();
+            }
+        });
+    }
     private void clickPointer(){
         initPointer();long t=SystemClock.uptimeMillis();
         MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,pointerX,pointerY,0);
@@ -432,6 +476,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(videoFrame!=null){exitVideo();return;}
         if(browsing){
+            if(toolbar.getVisibility()==View.GONE){toolbar.setVisibility(View.VISIBLE);lastOkAt=-1L;focusPage();return;}
             if(web.canGoBack()){WebBackForwardList list=web.copyBackForwardList();int i=list.getCurrentIndex()-1;
                 if(i>=0){String prior=list.getItemAtIndex(i).getUrl();if(Protection.isHttps(prior)&&!Protection.blockResource(prior)){expected=prior;lastAllowed=prior;web.goBack();focusPage();return;}}
             }showHome(true);return;

@@ -30,7 +30,9 @@ public final class Protection {
         "static.cloudflareinsights.com","t.dtscout.com","t.dtscdn.com","whos.amung.us","waust.at",
         "cdn77.srv224.com","cdn.tynt.com","tags.crwdcntrl.net","p.mrktmtrcs.net","histats.com",
         "cobjgfhzex.com","rrjriecnmtsf.com","d2klx87bgzngce.cloudfront.net","intelligenceadx.com",
-        "tagivi.com","mamshirt.com","createlouisville.org"
+        "tagivi.com","mamshirt.com","createlouisville.org",
+        "adforgames.com","adtrue.com","adxpansion.com","adtelligent.com","adplugg.com","adnami.io",
+        "adf.ly","shorte.st","linkbucks.com","popmyads.com","popunder.net","push.house"
     ));
     public static String host(String url) {
         try { String h = URI.create(url).getHost(); return h == null ? "" : h.toLowerCase(Locale.ROOT).replaceFirst("\\.$",""); }
@@ -42,12 +44,23 @@ public final class Protection {
         catch (Exception e) { return false; }
     }
     public static boolean isYoutube(String h) { return domain(h,"youtube.com") || domain(h,"youtube-nocookie.com"); }
+    /** Explicit gambling destinations: domain labels and gaming-specific TLDs, never arbitrary "bet" substrings. */
+    public static boolean isGamblingHost(String host) {
+        if(host==null)return false;
+        String h=host.toLowerCase(Locale.ROOT).replaceFirst("\\.$","");
+        if(h.matches(".*(?:^|\\.)(?:bet|casino)(?:\\.br)?$"))return true;
+        for(String label:h.split("\\.")){
+            if(label.matches("(?:bet|bets|betting|sportsbet|sportsbook|casino|casinos|cassino|cassinos|aposta|apostas|igaming|bet[0-9]+|[0-9]+x?bet|betano|betnacional|sportingbet|superbet|pixbet|betfair|betsson|betway|kto|esportivabet|novibet|brabet|betfast|betesporte)"))return true;
+        }
+        return false;
+    }
     public static boolean blockResource(String url) {
         if (url == null) return false;
         String h=host(url);
         if (h.isEmpty()) return false;
+        if (isGamblingHost(h)) return true;
         for (String rule : AD_HOSTS) if (domain(h,rule)) return true;
-        if (h.startsWith("ads.") || h.startsWith("adserver.") || h.startsWith("popunder.")) return true;
+        if (h.startsWith("ads.") || h.startsWith("adserver.") || h.startsWith("popunder.") || h.startsWith("adclick.") || h.startsWith("adtrack.")) return true;
         try {
             URI u=URI.create(url);
             String p=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
@@ -61,7 +74,7 @@ public final class Protection {
             // Keep ordinary shared CDN video streams intact. Block only explicit ad-marked media.
             if (domain(h,"googlevideo.com") && (q.matches("(^|.*&)adformat=[^&]+(&.*|$)") ||
                 q.matches("(^|.*&)is_ad=1(&.*|$)"))) return true;
-            return p.matches(".*(?:/|^)(?:popunder|popunders|adserver|adscript|adservice|advertisement)(?:[./_-].*|$)")
+            return p.matches(".*(?:/|^)(?:popunder|popunders|pop-under|adserver|adscript|adservice|advertisement|adclick|adredirect|ad-redirect)(?:[./_-].*|$)")
                 || p.matches(".*(?:/|^)(?:advertising|ads|adverts|bannerads)/(?:.*\\.(?:js|gif|png|html|php))(?:$)");
         } catch (Exception e) { return false; }
     }
@@ -81,9 +94,16 @@ public final class Protection {
             (isYoutube(b) || domain(b,"google.com") || domain(b,"google.com.br"))) return true;
         return false;
     }
+    /** The supplied portal pages exposed Telegram/short-link promotions. Do not block unrelated Telegram use. */
+    public static boolean blockPortalPromoNavigation(String current,String dest){
+        String a=host(current),b=host(dest);
+        boolean portal=domain(a,"multicanais.im")||domain(a,"multicanaishd.ad")||domain(a,"multicanaishd.download")
+            ||domain(a,"futemax.healthcare")||domain(a,"pobreflixtv.services")||domain(a,"filmefavoritos.com")||domain(a,"pobreflix.mba");
+        return portal&&(domain(b,"t.me")||domain(b,"telegram.me")||domain(b,"bit.ly")||domain(b,"tinyurl.com"));
+    }
     public enum Navigation { ALLOW, BLOCK, CONFIRM }
     public static Navigation navigate(String current,String dest,boolean gesture,boolean direct) {
-        if (!isHttps(dest) || blockResource(dest)) return Navigation.BLOCK;
+        if (!isHttps(dest) || blockResource(dest) || blockPortalPromoNavigation(current,dest)) return Navigation.BLOCK;
         if (direct || sameSite(current,dest)) return Navigation.ALLOW;
         return gesture ? Navigation.CONFIRM : Navigation.BLOCK;
     }

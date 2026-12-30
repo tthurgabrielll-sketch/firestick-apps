@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {classify,gamblingHost,containsPromo}=require('../app/src/main/assets/cosmetic.js');
+let n=0;function check(v,label){assert.ok(v,label);n++}
+const bonus='GANHE R$ 20 EM BÔNUS Entre no Telegram';
+check(containsPromo(bonus),'exact photo banner wording');
+check(classify({text:bonus,telegramLink:true,isLink:true})==='hide','Telegram bonus link');
+check(classify({text:bonus,overlay:true})==='hide','floating text promo without class');
+check(classify({knownPromo:true})==='hide','known banner');
+check(classify({gamblingLink:true})==='hide','identified gambling destination');
+check(classify({text:'Aposte e ganhe',overlay:true,hasPromoLink:true})==='hide','advertised gambling overlay');
+check(classify({text:"Confirm you're not a robot 18+",qr:true,age:true,adEvidence:true})==='hide','QR confirmed ad context');
+check(classify({text:"Confirm you're not a robot 18+",qr:true,age:true})==='warn','ambiguous QR only warns');
+check(classify({text:"Confirm you're not a robot 18+",qr:true,age:true,trustedChallenge:true,adEvidence:true})==='allow','genuine challenge always preserved');
+check(classify({text:'Confirm you are not a robot',qr:true})==='allow','ordinary challenge alone preserved');
+check(classify({text:'Telegram: falar com suporte',isLink:true,telegramLink:true})==='allow','ordinary Telegram not an ad');
+check(classify({text:'Opção 1 Opção 2',overlay:true})==='allow','player selection unchanged');
+check(classify({text:'Notícias sobre apostas',overlay:false})==='allow','editorial text allowed');
+check(gamblingHost('example.bet.br'),'gaming TLD');
+check(gamblingHost('bet365.example.test'),'numeric gambling label');
+check(gamblingHost('1xbet.example.test'),'numeric gambling label variant');
+check(!gamblingHost('alphabet.example.test'),'ordinary substring not gambling');
+check(!gamblingHost('challenges.cloudflare.com'),'Cloudflare challenge untouched');
+console.log(n+' cosmetic classification checks passed');

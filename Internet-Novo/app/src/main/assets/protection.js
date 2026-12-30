@@ -33,8 +33,8 @@
   const selector = [
     'iframe[src*="doubleclick.net"]','iframe[src*="googlesyndication.com"]','iframe[src*="popads.net"]',
     'iframe[src*="adsterra.com"]','ins.adsbygoogle','[id^="google_ads_iframe"]','[id^="div-gpt-ad"]',
-    '[data-ad-slot]','.adsbygoogle','.ad-container','.ad-banner','.ad-overlay','.popunder',
-    '.popup-ad','.advertisement','.advertising-banner','.mc-bonus-banner','.mc-unitv-banner',
+    '[data-ad-slot]','.adsbygoogle',
+    // Broader promotional wrappers are handled by the independent cosmetic guard, which preserves challenges.
     ...(youtube ? ['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-ad-slot-renderer',
       'ytd-in-feed-ad-layout-renderer','ytm-promoted-sparkles-web-renderer','ytm-ad-slot-renderer',
       'ytd-promoted-video-renderer','ytd-action-companion-ad-renderer','ytd-companion-slot-renderer',

@@ -34,6 +34,17 @@ public final class ProtectionTest {
         check(Protection.blockResource("https://t.dtscout.com/i/"),"tracking script");
         check(Protection.navigate("https://multicanais.im/","https://multicanaishd.ad/",false,false)==Protection.Navigation.ALLOW,"observed canonical transition");
         check(Protection.navigate("https://multicanais.im/","https://multicanaishd.ad.evil.test/",false,false)==Protection.Navigation.BLOCK,"canonical redirect must match exact host");
+        check(Protection.blockResource("https://unknown.bet.br/banner.png"),"gambling-specific TLD");
+        check(Protection.blockResource("https://bet123.example.test/popup"),"gambling domain label");
+        check(Protection.blockResource("https://1xbet.example.test/"),"numeric gambling label");
+        check(!Protection.blockResource("https://alphabet.example.test/video"),"ordinary bet substring retained");
+        check(!Protection.blockResource("https://challenges.cloudflare.com/turnstile/v0/api.js"),"legitimate challenge resources retained");
+        check(!Protection.blockResource("https://www.google.com/recaptcha/api.js"),"reCAPTCHA resources retained");
+        check(Protection.navigate("https://multicanaishd.ad/","https://t.me/affiliate/example",true,false)==Protection.Navigation.BLOCK,"portal Telegram promo denied even after click");
+        check(Protection.navigate("https://multicanaishd.ad/","https://bit.ly/example",true,false)==Protection.Navigation.BLOCK,"portal short-link redirects blocked");
+        check(Protection.navigate("https://example.test/","https://t.me/example",true,false)==Protection.Navigation.CONFIRM,"unrelated Telegram link still confirmable");
+        check(Protection.navigate("https://multicanaishd.ad/","https://unrecognized.example.test/offer",false,false)==Protection.Navigation.BLOCK,"unknown cross-domain auto redirect");
+        check(!Protection.blockResource("https://r12.googlevideo.com/videoplayback?id=ordinary"),"normal CDN playback remains");
         System.out.println(n+" checks passed");
     }
 }
