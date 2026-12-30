@@ -1,0 +1,54 @@
+/* Real Chromium on an original local TV catalog fixture, no external requests/streams. */
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'webtv-'));const fixture=path.join(dir,'fixture.html');
+const read=n=>fs.readFileSync(path.join(__dirname,'../app/src/main/assets',n),'utf8').replace(/<\/script/gi,'<\\/script');
+fs.writeFileSync(fixture,`<!doctype html><html><head><meta charset=utf-8><style>
+body{margin:0;background:#172134;color:white;font:20px sans-serif}header{position:sticky;top:0;background:#132035;z-index:3;padding:10px}nav{display:flex;gap:14px}button{border:0;background:#2b5279;color:white;padding:12px;font-size:18px}main{padding:20px}section{margin-bottom:26px}h2{margin:12px 0}.rail{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;width:100%;padding:6px}.card{flex:0 0 220px;height:110px}.lower .card{height:110px}#ad{background:orange}#dialog{position:fixed;inset:80px 100px;background:#202b3b;z-index:6;padding:30px}#dialog[hidden]{display:none}
+</style><script>${read('tv-navigation.js')}</script><script>${read('ad-cosmetic.js')}</script></head>
+<body><header><nav><button id="home">Início</button><button id="series">Séries</button><button id="movies">Filmes</button><button id="search">Buscar</button></nav></header>
+<main><section><h2>Catálogo de teste</h2><div id="row" class="rail">${Array.from({length:14},(_,i)=>'<button class="card" id="card'+i+'">Cartão '+i+'</button>').join('')}</div></section>
+<section class="lower"><h2>Próxima fileira</h2><div class="rail" id="second">${Array.from({length:8},(_,i)=>'<button class="card" id="lower'+i+'">Item '+i+'</button>').join('')}</div></section>
+<section><h2>Pesquisar conteúdo</h2><input id="query" type="text"><button id="done">Confirmar</button></section>
+<div id="ad" class="adsbygoogle">Anúncio de teste</div><div id="normal">Conteúdo normal</div></main>
+<div id="dialog" role="dialog" aria-modal="true" hidden><button id="close" aria-label="Fechar">Fechar</button><button id="action">Confirmar opção</button></div>
+<script>window.activations=0;document.getElementById('movies').onclick=()=>{window.activations++;document.getElementById('dialog').hidden=false};document.getElementById('close').onclick=()=>{document.getElementById('dialog').hidden=true;document.getElementById('movies').focus()};document.getElementById('card0').onclick=()=>window.activations++;</script>
+</body></html>`);
+let chrome;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function run(){
+ chrome=cp.spawn(process.env.CHROMIUM_PATH||'chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-pipe','--no-first-run','--user-data-dir='+path.join(dir,'profile'),'--window-size=1000,720','about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
+ chrome.stderr.on('data',()=>{});
+ let seq=0,buf='',sid,pending=new Map();
+ chrome.stdio[4].on('data',c=>{buf+=c.toString();let pos;while((pos=buf.indexOf('\0'))>=0){let line=buf.slice(0,pos);buf=buf.slice(pos+1);if(!line)continue;let m=JSON.parse(line);if(m.id&&pending.has(m.id)){let p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result);}}});
+ const call=(method,params={},session=sid)=>new Promise((resolve,reject)=>{let id=++seq,p={id,method,params};if(session)p.sessionId=session;pending.set(id,{resolve,reject});chrome.stdio[3].write(JSON.stringify(p)+'\0');setTimeout(()=>{if(pending.delete(id))reject(Error('CDP timeout '+method));},12000).unref();});
+ const target=await call('Target.createTarget',{url:'about:blank'},null);sid=(await call('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;
+ await call('Page.enable');await call('Runtime.enable');
+ await call('Emulation.setDeviceMetricsOverride',{width:1000,height:720,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:'file://'+fixture});
+ const evaluate=async expression=>{let r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+ const active=()=>evaluate('document.activeElement.id');
+ const until=async(fn,label)=>{for(let i=0;i<80;i++){if(await fn())return;await delay(60);}throw Error('timeout '+label+' active='+await active());};
+ let passed=0;const eq=async(value,label)=>{assert.equal(await active(),value,label);passed++;};
+ const key=async k=>{const c={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13}[k];const p={key:k,code:k,windowsVirtualKeyCode:c,nativeVirtualKeyCode:c};await call('Input.dispatchKeyEvent',{...p,type:'rawKeyDown'});await call('Input.dispatchKeyEvent',{...p,type:'keyUp'});await delay(85);};
+ await until(async()=>await active()==='home','initial upper menu');passed++;
+ await key('ArrowRight');await eq('series','right menu');
+ await key('ArrowRight');await eq('movies','right menu 2');
+ await key('Enter');assert.equal(await evaluate('window.activations'),1,'native Enter exactly once');passed++;
+ await key('ArrowRight');await eq('close','modal focus enters');
+ await key('ArrowRight');await eq('action','modal right');
+ assert.ok(await evaluate('window.__webtvBack()'));await eq('movies','back closes dialog');
+ await evaluate('document.getElementById("home").focus()');
+ await key('ArrowDown');await eq('card0','menu to first row');
+ await key('Enter');assert.equal(await evaluate('window.activations'),2,'card activation');passed++;
+ for(let i=1;i<=7;i++){await key('ArrowRight');await eq('card'+i,'horizontal step '+i);}
+ assert.ok(await evaluate('document.getElementById("row").scrollLeft>0'),'real horizontal scrolling');passed++;
+ await key('ArrowLeft');await eq('card6','left after scroll');
+ await key('ArrowDown');assert.match(await active(),/^lower\d+$/,'vertical to next rail');passed++;
+ await evaluate('document.getElementById("query").focus();document.getElementById("query").value="abc";document.getElementById("query").setSelectionRange(3,3)');
+ await key('ArrowLeft');await eq('query','text field does not lose focus');assert.equal(await evaluate('document.getElementById("query").selectionStart'),2);passed++;
+ assert.equal(await evaluate('getComputedStyle(document.getElementById("ad")).display'),'none');passed++;
+ assert.notEqual(await evaluate('getComputedStyle(document.getElementById("normal")).display'),'none');passed++;
+ assert.equal(await evaluate('window.__webtvMediaPlaying()'),false);passed++;
+ console.log('PASS '+passed+' real Chromium keyboard, scroll, modal, ad and idle checks');
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{if(chrome)chrome.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});});

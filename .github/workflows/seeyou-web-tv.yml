@@ -1,0 +1,87 @@
+name: SeeYou Web TV — build
+on:
+  push:
+    branches: [seeyou-web-tv-v1]
+    paths: ['SeeYou-Web-TV/**', '.github/workflows/seeyou-web-tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Network and storage unit tests
+        working-directory: SeeYou-Web-TV
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/seeyou-tests
+          javac -d /tmp/seeyou-tests app/src/main/java/br/com/seeyou/webtv/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,WebPolicy,StoragePolicy}.java tests/WebPolicyTest.java
+          java -cp /tmp/seeyou-tests br.com.seeyou.webtv.WebPolicyTest
+      - name: Real Chromium remote navigation
+        working-directory: SeeYou-Web-TV
+        run: |
+          set -euo pipefail
+          CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          CHROMIUM_PATH="$CHROME" node tests/navigation.test.cjs
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build Android release
+        working-directory: SeeYou-Web-TV
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Sign and verify APK
+        env:
+          KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.FIRETV_STOREPASS }}
+          KEYPASS: ${{ secrets.FIRETV_KEYPASS }}
+          ALIAS: ${{ secrets.FIRETV_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          if [ -n "$KEY_B64" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$work/keystore"
+            export STOREPASS="${STOREPASS:-android}" KEYPASS="${KEYPASS:-android}" ALIAS="${ALIAS:-firetv}"
+            echo "Using configured repository signing key."
+          else
+            export STOREPASS="$(openssl rand -hex 32)" ALIAS="webtv-test"
+            export KEYPASS="$STOREPASS"
+            keytool -genkeypair -storetype PKCS12 -keystore "$work/keystore" -storepass:env STOREPASS -keypass:env KEYPASS -alias "$ALIAS" -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=SeeYou Web TV independent test"
+            echo "::warning::Temporary test certificate; future updates may require reinstall."
+          fi
+          mkdir -p dist
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f -p 4 SeeYou-Web-TV/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
+          "$bt/apksigner" sign --ks "$work/keystore" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/SeeYou-Web-TV-1.0.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/SeeYou-Web-TV-1.0.0.apk
+          "$bt/aapt2" dump badging dist/SeeYou-Web-TV-1.0.0.apk | grep "name='br.com.seeyou.webtv' versionCode='1' versionName='1.0.0'"
+          rm -f dist/*.idsig
+          (cd dist && sha256sum SeeYou-Web-TV-1.0.0.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seeyou-web-tv-apk
+          path: dist/*
+      - name: Publish new separate test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view seeyou-web-tv-v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Existing release will not be overwritten."
+            exit 1
+          fi
+          gh release create seeyou-web-tv-v1.0.0 dist/SeeYou-Web-TV-1.0.0.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SeeYou Web TV 1.0.0" --prerelease --notes "Cliente WebView independente: página web real com menu superior, sem barra inferior adicionada. Navegação espacial, foco, setas, OK e voltar. Uma WebView, tela cheia e cache adaptativo de 70 MiB, cookies preservados. Filtros locais, listas comunitárias e bloqueio de pop-ups. Testes unitários e Chromium com catálogo próprio; reprodução real do site e teste físico Fire Stick pendentes. Assinatura temporária se chave não configurada. Use apenas conteúdo autorizado."

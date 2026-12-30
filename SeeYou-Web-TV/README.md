@@ -1,0 +1,18 @@
+# SeeYou Web TV 1.0.0 (independente)
+Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/ ao vivo, sem baixar ou replicar o catálogo, sem redesenhar a interface da página, sem copiar logotipo e sem integrar fontes de mídia. Use apenas conteúdos cujo acesso esteja autorizado.
+
+## Fire TV
+- Uma única WebView em paisagem, sem barra inferior, barra de endereço, abas ou controles permanentes adicionais.
+- A página mantém seu menu superior e interface web; em telas estreitas solicita viewport CSS de 1280 px com ajuste à largura. Os layouts e rotas são mantidos pelo site.
+- Controle: setas selecionam os elementos visíveis e avançam em fileiras, OK usa Enter do navegador, Voltar fecha tela cheia, tenta fechar diálogos acessíveis e navega no histórico. Menu do controle abre painel opcional de cache/filtros.
+- Reprodução via WebView e tela cheia nativa; sem reencodificar/descarregar mídia, acelerar anúncios, alterar fontes ou trapacear DRM/autenticação. O site, a conexão e o WebView do dispositivo determinam compatibilidade.
+- O filtro local bloqueia redes reconhecidas, pop-ups, esquemas perigosos e saídas do site. Listas comunitárias HaGeZi Multi NORMAL e Pop-Up Ads são atualizadas em segundo plano; mídia identificada na lista geral não é liberada se também estiver na lista estrita ou for marcada como anúncio. Alguns anúncios podem escapar, e pop-ups de autenticação/players externos podem não funcionar.
+- Cookie e DOM storage locais, sem exportar dados; cache padrão, sem downloads. Medição de APK + dados privados a cada 25 s, pelo sistema quando disponível; fallback por arquivos. Ao atingir 70 MiB limpa o cache num momento seguro, preservando cookies, DOM storage, login e preferências. Não é uma quota rígida do Android. Uma transmissão ativa, dados persistentes ou estimativas podem ultrapassar o limite temporariamente.
+- Nenhuma dependência nativa específica de arquitetura; APK para Fire OS baseado em Android (não Vega OS). API 22+.
+- A assinatura usa os segredos FIRETV_* já configurados, quando presentes, ou uma chave provisória criada apenas durante a compilação. Chaves diferentes exigem reinstalação.
+
+## Testes
+`javac -d /tmp/t app/src/main/java/br/com/seeyou/webtv/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,WebPolicy,StoragePolicy}.java tests/WebPolicyTest.java`
+`java -cp /tmp/t br.com.seeyou.webtv.WebPolicyTest`
+`CHROMIUM_PATH=/usr/bin/chromium node tests/navigation.test.cjs`
+Os testes Chromium usam um catálogo próprio local, teclado real, rolagem, foco, modal e anúncio identificado. Não reproduzem conteúdo de terceiros. Teste no Fire Stick físico e reprodução real do site dependem da instalação do usuário.
