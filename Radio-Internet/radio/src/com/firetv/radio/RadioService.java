@@ -18,7 +18,7 @@ public class RadioService extends Service {
     private MediaSession session;
     private final Handler h=new Handler(Looper.getMainLooper());
     private String url="",backup="";
-    private boolean want=false;
+    static volatile boolean want=false;
     private int retry=0,generation=0;
     @Override public void onCreate(){
         super.onCreate();active=true;
@@ -28,13 +28,18 @@ public class RadioService extends Service {
             @Override public void onPlayFromSearch(String text,Bundle extras){
                 com.firetv.common.VoiceCommand command=com.firetv.common.VoiceCommand.parse(text,com.firetv.common.VoiceCommand.App.RADIO,true);
                 if(command.app!=com.firetv.common.VoiceCommand.App.RADIO)return;
+                if(command.query.trim().isEmpty()){onPlay();return;}
                 java.util.List<Station> matches=Catalog.voiceMatches(RadioService.this,Catalog.load(RadioService.this),command.query);
                 if(matches.size()==1){Station s=matches.get(0);tune(s.id,s.name,s.url,s.backup);}else{status="Selecione a estação no Rádio";notifyState();}
             }
             @Override public void onPause(){pause();}
-            @Override public void onStop(){stopSelf();}
+            @Override public void onStop(){pause();}
+            @Override public void onSkipToNext(){stepStation(1);}
+            @Override public void onSkipToPrevious(){stepStation(-1);}
         });
-        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);session.setActive(true);
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
+        publishSessionState();session.setActive(true);
         if(Build.VERSION.SDK_INT>=26){
             NotificationChannel c=new NotificationChannel(CHANNEL,"Rádio ao vivo",NotificationManager.IMPORTANCE_LOW);
             getSystemService(NotificationManager.class).createNotificationChannel(c);
@@ -56,6 +61,18 @@ public class RadioService extends Service {
     private void tune(String stationId,String stationName,String stream,String alternate){
         if(!Catalog.https(stream))return;id=stationId;name=stationName;url=stream;backup=alternate;
         if(!Catalog.https(backup)||backup.equals(url))backup="";retry=0;want=true;prepare();
+    }
+    private void stepStation(int offset){
+        java.util.List<Station> stations=new java.util.ArrayList<>();
+        for(Station station:Catalog.load(this)){
+            if(Catalog.https(station.url)&&!StationHealth.hidden(this,station.id))stations.add(station);
+        }
+        if(stations.isEmpty())return;
+        int index=-1;
+        for(int i=0;i<stations.size();i++)if(stations.get(i).id.equals(id)){index=i;break;}
+        if(index<0)index=offset>0?-1:0;
+        Station s=stations.get((index+offset+stations.size())%stations.size());
+        tune(s.id,s.name,s.url,s.backup);
     }
     private void pause(){want=false;release();status="Pausado";notifyState();}
     private void release(){
@@ -124,14 +141,18 @@ public class RadioService extends Service {
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Parar",pending(STOP,2))
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0)).build();
     }
-    private void notifyState(){
+    private void publishSessionState(){
         if(session==null)return;
         int state=playing?PlaybackState.STATE_PLAYING:(connecting?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED);
-        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_PLAY_FROM_SEARCH)
+        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_PLAY_FROM_SEARCH|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS)
                 .setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,playing?1f:0f).build());
-        session.setMetadata(new android.media.MediaMetadata.Builder().putString(android.media.MediaMetadata.METADATA_KEY_TITLE,name).build());
+        session.setMetadata(new android.media.MediaMetadata.Builder().putString(android.media.MediaMetadata.METADATA_KEY_TITLE,name).putString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID,id).build());
+    }
+    private void notifyState(){
+        publishSessionState();
         getSystemService(NotificationManager.class).notify(10,notification());
     }
-    @Override public void onDestroy(){want=false;release();session.release();stopForeground(true);active=false;status="Pausado";super.onDestroy();}
+    @Override public void onDestroy(){want=false;release();session.setActive(false);session.release();stopForeground(true);active=false;status="Pausado";super.onDestroy();}
     @Override public IBinder onBind(Intent i){return null;}
 }
+

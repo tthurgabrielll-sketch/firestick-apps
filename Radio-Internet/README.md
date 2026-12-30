@@ -1,4 +1,4 @@
-# Rádio e Internet — versões 0.5.0
+# Rádio e Internet — versões 0.6.0
 Apps Android nativos feitos para Fire TV e telefone, com as referências visuais enviadas pelo usuário. Android mínimo 7.1 (API 25); compile/target API 35. Sem biblioteca nativa incluída, Android ARM/ARM64 conforme o aparelho.
 
 ## Rádio
@@ -14,9 +14,15 @@ Apps Android nativos feitos para Fire TV e telefone, com as referências visuais
 
 ## Build
 JDK 17, Gradle 8.9, SDK Android 35. Execute `bash tools/build.sh` na raiz, ou `FIRETV_APP=radio bash tools/build.sh`. Gradle usa dependências AndroidX Media3/WebKit. APKs assinados em dist/.
-A ação GitHub, executada manualmente após publicação, prepara a versão 0.5.0 em Releases e gera SHA256SUMS.txt. Configure segredos privados FIRETV_KEYSTORE_BASE64, FIRETV_STOREPASS, FIRETV_KEYPASS e FIRETV_ALIAS para assinatura de atualização permanente; sem segredos, a chave de teste é temporária e pode exigir desinstalar a versão anterior. Nunca publique a chave.
+A ação GitHub, executada manualmente após publicação, prepara a versão 0.6.0 em Releases e gera SHA256SUMS.txt. Configure segredos privados FIRETV_KEYSTORE_BASE64, FIRETV_STOREPASS, FIRETV_KEYPASS e FIRETV_ALIAS para assinatura de atualização permanente; sem segredos, a chave de teste é temporária e pode exigir desinstalar a versão anterior. Nunca publique a chave.
 ## Testes
 Compilação e verificação de assinatura/API pelo CI. Teste real no Firestick e celular: iniciar automaticamente a Portal FM, reproduzir rádios, rolar por controle remoto, conferir favoritos, navegar e testar filtros, verificar RAM/armazenamento, fontes externas e bloqueios. O HEAD do servidor da Portal confirma resposta de rede e tipo de conteúdo sem baixar áudio; não comprova reprodução.
 
-## Novidades 0.5.0
+## Novidades 0.6.0
 Internet em tela cheia sem barra superior fixa, menu do controle mantém acesso às abas e configurações. Voz em português com encaminhamento entre apps quando a fala chega ao aplicativo; o Alexa do sistema depende dos recursos da Fire TV. A verificação automática GitHub fica desativada enquanto não houver endereço de publicação confirmado.
+
+
+## Alexa nativa — 0.6.0
+Rádio: comandos de play/pause/stop e próxima/anterior no MediaSession do serviço; estação sincronizada na atividade.
+Internet: sessão Android e acesso direto aos elementos de mídia HTML da página visível, sem cliques artificiais. Suporta play/pause/seek quando o player permite. Não controla iframes de outra origem ou players proprietários; a mídia pode exigir interação inicial. A Alexa global continua responsável por resolver nomes de aplicativos e buscas.
+Teste local: `node tests/web-media-check.js`. Confirme em dispositivo físico após o build.

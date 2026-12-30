@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
         if(isFinishing()||isDestroyed())return;
         SimpleDateFormat f=new SimpleDateFormat("HH:mm",new Locale("pt","BR"));f.setTimeZone(TimeZone.getTimeZone("America/Sao_Paulo"));
         clock.setText(f.format(new Date()));
+        syncServiceStation();
         if(current!=null){
             boolean active=RadioService.active&&current.id.equals(RadioService.id);
             boolean live=active&&RadioService.playing;
@@ -72,6 +73,16 @@ public class MainActivity extends Activity {
         }
         handler.postDelayed(this,500);
     }};
+    private void syncServiceStation(){
+        if(!RadioService.active||current==null)return;
+        if(!current.id.equals(RadioService.id)){
+            for(Station station:stations){
+                if(station.id.equals(RadioService.id)){select(station,false);break;}
+            }
+
+        }
+        if(current.id.equals(RadioService.id))manualPause=!RadioService.want;
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);tv=isTv();
         if(tv){Ui.setup(this);}else{
@@ -98,6 +109,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if(initialLaunch){
             initialLaunch=false;
+            syncServiceStation();
             if(!manualPause&&!(RadioService.active&&current.id.equals(RadioService.id)&&(RadioService.playing||RadioService.connecting))){
                 status.setText("Conectando…");send(RadioService.PLAY,current);
             }
@@ -225,7 +237,7 @@ public class MainActivity extends Activity {
                 handler.post(()->{if(isFinishing()||isDestroyed())return;refreshing=false;stations=result;
                     for(Station s:stations)if(s.id.equals(current.id)){
                         String oldUrl=current.url;current=s;showStation(s);
-                        if(!manualPause&&!s.url.equals(oldUrl)&&!RadioService.playing)send(RadioService.PLAY,s);
+                        if(!manualPause&&(!RadioService.active||RadioService.want)&&!s.url.equals(oldUrl)&&!RadioService.playing)send(RadioService.PLAY,s);
                         break;
                     }
                     filter(false);if(!pendingVoice.isEmpty()){String q=pendingVoice;pendingVoice="";voiceStation(q,false);}
@@ -249,7 +261,7 @@ public class MainActivity extends Activity {
         else Ui.toast(this,"Não encontrei uma estação disponível com esse nome.");
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
-        if(e.getKeyCode()==KeyEvent.KEYCODE_SEARCH||e.getKeyCode()==KeyEvent.KEYCODE_VOICE_ASSIST){
+        if(e.getKeyCode()==KeyEvent.KEYCODE_SEARCH){
             if(e.getAction()==KeyEvent.ACTION_UP)search(true);return true;}
         return super.dispatchKeyEvent(e);
     }
@@ -268,7 +280,7 @@ public class MainActivity extends Activity {
     private void settings(){
         String[] options={"Atualizar catálogo","Endereço da Portal FM","Verificar atualização","Limpar cache ("+Budget.mb(Budget.cache(this))+")","Parar reprodução","Rever estações retiradas"};
         new AlertDialog.Builder(this).setTitle("Menu • Rádio").setItems(options,(a,n)->{
-            if(n==0)refresh();if(n==1)portalSource();if(n==2)ReleaseCheck.check(this,"Radio-0.5.0.apk",true);
+            if(n==0)refresh();if(n==1)portalSource();if(n==2)ReleaseCheck.check(this,"Radio-0.6.0.apk",true);
             if(n==3){Budget.clear(getCacheDir());Ui.toast(this,"Cache limpo.");}
             if(n==4){manualPause=true;stopService(new Intent(this,RadioService.class));}
             if(n==5){StationHealth.reset(this);filter(true);refresh();}
@@ -288,3 +300,4 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
 }
+

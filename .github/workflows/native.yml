@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths: ['Radio-Internet/**','TV-SeeYou/**','.github/workflows/native.yml']
   workflow_dispatch:
+    inputs:
+      include_seeyou:
+        description: "Compilar também o SeeYou sem alterar seu código"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,12 +36,28 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Determine whether SeeYou was requested or changed
+        id: seeyou
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          INCLUDE: ${{ inputs.include_seeyou }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" && "$INCLUDE" == "true" ]]; then
+            echo "compile=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$EVENT" == "push" && -n "$BEFORE" ]] && git diff --name-only "$BEFORE" HEAD -- TV-SeeYou/ | grep -q .; then
+            echo "compile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "compile=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Tests (voice, protection and navigation)
         run: |
           mkdir -p /tmp/firetv-check
           javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/tests/ShieldCheck.java
           java -cp /tmp/firetv-check com.firetv.common.VoiceCommandCheck
           java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
+          node Radio-Internet/tests/web-media-check.js
+          node --check Radio-Internet/internet/assets/firetv-media.js
           node TV-SeeYou/tests/navigation-mock.js
           node --check TV-SeeYou/tv/assets/navigation.js
           node --check Radio-Internet/internet/assets/youtube-shields.js
@@ -58,6 +80,7 @@ jobs:
           fi
           bash tools/build.sh
       - name: Compile and sign SeeYou TV
+        if: steps.seeyou.outputs.compile == 'true'
         working-directory: TV-SeeYou
         env:
           FIRETV_KEYSTORE: ${{ runner.temp }}/firetv-signing.jks
@@ -70,7 +93,8 @@ jobs:
       - name: Collect signed APKs
         run: |
           mkdir -p dist
-          cp Radio-Internet/dist/*.apk TV-SeeYou/dist/*.apk dist/
+          cp Radio-Internet/dist/*.apk dist/
+          if [ -d TV-SeeYou/dist ]; then cp TV-SeeYou/dist/*.apk dist/; fi
           if [ -f Radio-Internet/dist/radio-audit.json ]; then cp Radio-Internet/dist/radio-audit.json dist/; fi
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist
@@ -83,8 +107,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view firetv-v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view firetv-v0.6.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create firetv-v0.5.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.5.0 • Rádio 0.5.0 • TV 0.3.0" --prerelease --notes "APKs compilados e assinados. Código e testes de lógica verificados. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
+            gh release create firetv-v0.6.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.6.0 • Rádio 0.6.0" --prerelease --notes "APKs compilados e assinados. Integração MediaSession e testes de lógica. SeeYou não incluído por padrão. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
           fi
+
