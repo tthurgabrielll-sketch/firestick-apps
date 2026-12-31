@@ -1,4 +1,4 @@
-# SeeYou Web TV 1.3.0 (independente)
+# SeeYou Web TV 1.4.0 (independente)
 Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/ ao vivo, sem baixar ou replicar o catálogo, sem redesenhar a interface da página, sem copiar logotipo e sem integrar fontes de mídia. Use apenas conteúdos cujo acesso esteja autorizado.
 
 ## Fire TV
@@ -10,8 +10,8 @@ Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/
 - Cookie e DOM storage locais, sem exportar dados; cache padrão, sem downloads. Medição de APK + dados privados a cada 25 s, pelo sistema quando disponível; fallback por arquivos. Ao atingir 70 MiB limpa o cache num momento seguro, preservando cookies, DOM storage, login e preferências. Não é uma quota rígida do Android. Uma transmissão ativa, dados persistentes ou estimativas podem ultrapassar o limite temporariamente.
 - Nenhuma dependência nativa específica de arquitetura; APK para Fire OS baseado em Android (não Vega OS). API 22+.
 - Assine apenas com o certificado da Central Fire TV 2.
-- Filmes e episódios entram em tela cheia quando o player é detectado após a escolha. Menu → Tela cheia alterna o modo manual. Menu → Ponteiro permite mover com as setas e clicar com OK, inclusive em players externos. Voltar desliga o ponteiro.
-- Na grade ao vivo a navegação considera as linhas vizinhas e os controles visíveis, inclusive em listas com botões internos.
+- O catálogo abre os detalhes. Somente Assistir prepara a tela cheia automática. O botão Episódios continua disponível para navegar. Menu → Tela cheia alterna o modo manual. Menu → Ponteiro permite mover com as setas e clicar com OK, inclusive em players externos. Voltar desliga o ponteiro.
+- Em Ao vivo, use cima e baixo para percorrer uma coluna, esquerda para categorias e direita para retornar ao canal. OK confirma a escolha. O aviso Canais em Manutenção é dispensado pelo botão Entendi. A disponibilidade dos canais depende do fornecedor.
 
 ## Testes
 `javac -d /tmp/t app/src/main/java/br/com/seeyou/webtv/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,WebPolicy,StoragePolicy}.java tests/WebPolicyTest.java`

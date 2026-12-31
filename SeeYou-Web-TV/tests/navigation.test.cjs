@@ -91,21 +91,61 @@ async function run(){
    press('ArrowRight');const bounded=reads<200;
    Element.prototype.getBoundingClientRect=old;
    window.fixtureRoute='/movie';
-   document.body.innerHTML='<button id="audio">Dublado</button><div data-player style="width:560px;height:300px"><video style="width:560px;height:280px"></video><button>Configurações</button></div>';
+   document.body.innerHTML='<button id="start">Assistir</button><button id="audio">Dublado</button><div data-player style="width:560px;height:300px"><video style="width:560px;height:280px"></video><button>Configurações</button></div>';
    await frame();
    const audio=document.getElementById('audio');audio.focus();audio.click();
    const video=document.querySelector('video');
    video.dispatchEvent(new Event('playing'));await frame();
+   const audioAlone=!document.querySelector('[data-tv-screen]');
+   document.getElementById('start').click();audio.click();video.dispatchEvent(new Event('playing'));await frame();
    const full=document.querySelector('[data-tv-screen]')?.clientWidth===innerWidth;
    const back=window.__webtvBack()&&document.activeElement===audio;
-   audio.click();
+   document.getElementById('start').click();audio.click();
    document.querySelector('[data-player]').innerHTML='<iframe src="about:blank#movie" style="width:550px;height:280px"></iframe>';
    await frame();await frame();
    const embedded=!!document.querySelector('[data-tv-screen]');
    window.__webtvBack();
-   return [nested,bounded,full,back,embedded,!document.querySelector('[data-tv-screen]')];
+   return [nested,bounded,audioAlone,full,back,embedded,!document.querySelector('[data-tv-screen]')];
  })()`);
- assert.deepEqual(extra,['nested1',true,true,true,true,true]);passed+=6;
+ assert.deepEqual(extra,['nested1',true,true,true,true,true,true]);passed+=7;
+ const check=await evaluate(`(async()=>{
+   const tick=()=>new Promise(requestAnimationFrame);
+   const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+   window.fixtureRoute='/live';
+   document.body.innerHTML='<nav><button>Ao vivo</button></nav><div style="display:flex"><aside class="overflow-y-auto" style="overflow:auto;height:240px;width:260px"><button class="text-left" id="c1">Filmes</button><button class="text-left" id="c2">Esportes</button></aside><div class="overflow-y-auto" style="height:240px;overflow:auto;flex:1">'+
+     Array.from({length:55},(_,i)=>'<div role="button" class="group" tabindex="0" style="height:68px" id="r'+i+'">Canal '+i+'</div>').join('')+'</div></div>';
+   let clicks=0;
+   function notice(title){
+     const overlay=document.createElement('div');overlay.className='fixed inset-0';
+     overlay.innerHTML='<div><h2>'+title+'</h2><button>Entendi</button></div>';
+     overlay.querySelector('button').onclick=()=>{clicks++;overlay.remove()};
+     document.body.append(overlay);return overlay;
+   }
+   const other=notice('Outra mensagem'),maintenance=notice('Canais em Manutenção');
+   await tick();await tick();
+   const dismissed=clicks===1&&other.isConnected&&!maintenance.isConnected;other.remove();
+   const restored=document.activeElement.id;
+   document.getElementById('c1').focus();key('ArrowDown');key('ArrowRight');
+   const first=document.activeElement.id;
+   for(let i=0;i<20;i++)key('ArrowDown');
+   key('ArrowLeft');const cat=document.activeElement.id;
+   key('ArrowRight');const row=document.activeElement.id;
+   window.fixtureRoute='/explore';
+   document.body.innerHTML='<button id="card">Filme</button>';
+   await tick();document.querySelector('#card').focus();
+   const dlg=document.createElement('div');dlg.setAttribute('role','dialog');
+   dlg.innerHTML='<button title="Episódios" id="eps">Episódios</button><button id="watch"><span>Assistir</span></button><video width="400" height="220"></video>';
+   document.body.append(dlg);await tick();await tick();
+   const chosen=document.activeElement.id;
+   dlg.querySelector('#eps').click();dlg.querySelector('video').dispatchEvent(new Event('playing'));await tick();
+   const safe=!document.querySelector('[data-tv-screen]');
+   dlg.querySelector('#watch span').click();dlg.remove();
+   document.body.innerHTML='<div data-player><video width="440" height="260"></video></div>';
+   await tick();document.querySelector('video').dispatchEvent(new Event('playing'));await tick();
+   const started=!!document.querySelector('[data-tv-screen]');window.__webtvBack();
+   return [dismissed,restored,first,cat,row,chosen,safe,started];
+ })()`);
+ assert.deepEqual(check,[true,'r0','r0','c2','r20','watch',true,true]);passed+=8;
  console.log('PASS '+passed+' real Chromium keyboard, scroll, modal, ad and idle checks');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{if(chrome)chrome.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});});
