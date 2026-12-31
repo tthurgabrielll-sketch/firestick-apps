@@ -84,7 +84,7 @@
     if(window.top!==window||!doc())return;
     const on=/^[/]live(?:[/]|$)/.test(location.pathname);
     if(on!==doc().hasAttribute('data-tv-live')){
-      if(on)doc().setAttribute('data-tv-live','');else doc().removeAttribute('data-tv-live');
+      if(on){armedUntil=0;doc().setAttribute('data-tv-live','');}else doc().removeAttribute('data-tv-live');
     }
   }
   addEventListener('popstate',syncLive);
@@ -348,7 +348,7 @@
     return true;
   }
   function queuePlayer(){
-    if(queued||Date.now()>armedUntil)return;
+    if(queued||Date.now()>armedUntil||doc().hasAttribute('data-tv-live'))return;
     queued=true;
     requestAnimationFrame(()=>{
       queued=false;if(screenNode||Date.now()>armedUntil)return;
