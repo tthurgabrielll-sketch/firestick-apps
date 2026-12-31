@@ -1,0 +1,79 @@
+name: Central - assinar e publicar
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/central-sign.yml', 'central-tv/assinar.sh']
+  workflow_run:
+    workflows: ['A Cabo - APK', 'SeeYou Web TV — build', 'Build YouTube SmartTube']
+    branches: [a-cabo, seeyou-web-tv-v1, youtube-central-tv]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Aplicativo
+        type: choice
+        options: [a-cabo, seeyou-web-tv-v1, youtube-central-tv]
+        required: true
+      run_id:
+        description: Número da execução de compilação no Actions
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  validar:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - branch: a-cabo
+            build: '52988362369'
+          - branch: seeyou-web-tv-v1
+            build: '52988123070'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Conferir compilação sem usar segredos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ matrix.branch }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          original=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" --jq .head_sha)
+          if [[ "$current" == "$original" ]]; then bash central-tv/assinar.sh preparar; fi
+  central:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: central-firetv
+    concurrency:
+      group: central-${{ inputs.branch || github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    env:
+      BRANCH: ${{ inputs.branch || github.event.workflow_run.head_branch }}
+      BUILD: ${{ inputs.run_id || github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Conferir origem, pacote e versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh preparar
+      - name: Usar somente a assinatura original
+        if: env.READY == 'yes'
+        env:
+          RECOVERY: ${{ secrets.CENTRAL_RECOVERY_PEM }}
+        run: bash central-tv/assinar.sh assinar
+      - name: Publicar somente após verificação
+        if: env.READY == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh publicar
