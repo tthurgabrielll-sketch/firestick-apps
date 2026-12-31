@@ -1,0 +1,35 @@
+package com.firetv.internet;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.util.Locale;
+
+final class Urls {
+    static String host(String url) {
+        try { String h=new URI(url).getHost(); return h==null?"":h.toLowerCase(Locale.ROOT).replaceFirst("\\.$",""); }
+        catch(Exception e){return "";}
+    }
+    static boolean web(String raw) {
+        try { URI u=new URI(raw); return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme())) && u.getHost()!=null && u.getUserInfo()==null; }
+        catch(Exception e){return false;}
+    }
+    static boolean suffix(String host,String domain){return host.equals(domain)||host.endsWith("."+domain);}
+    static String site(String host){
+        if(host.matches("[0-9.]+")||host.contains(":"))return host;
+        String[] p=host.split("\\.");int n=p.length;
+        if(n<3)return host;
+        boolean compound=p[n-1].length()==2 && p[n-2].matches("co|com|net|org|gov|ac|edu");
+        return compound?p[n-3]+"."+p[n-2]+"."+p[n-1]:p[n-2]+"."+p[n-1];
+    }
+    static boolean sameSite(String a,String b){String h=host(a),i=host(b);return !h.isEmpty()&&!i.isEmpty()&&site(h).equals(site(i));}
+    static String address(String input){
+        String s=input.trim(); if(web(s))return s;
+        if(s.matches("(?i)[a-z0-9.-]+\\.[a-z]{2,}(:[0-9]+)?(?:/[^\\s]*)?")&&web("https://"+s))return "https://"+s;
+        try{return "https://www.google.com/search?q="+URLEncoder.encode(s,"UTF-8");}catch(Exception e){return "https://www.google.com";}
+    }
+    static boolean navigationAllowed(String from,String to,boolean gesture,boolean trusted,boolean blocked){
+        if(!web(to)||blocked)return false;
+        if(trusted||gesture||from.isEmpty()||sameSite(from,to))return true;
+        // Fluxo de autenticação iniciado pelo usuário pode ser retomado mediante confirmação explícita.
+        return false;
+    }
+}

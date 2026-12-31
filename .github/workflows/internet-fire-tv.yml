@@ -1,0 +1,55 @@
+name: Internet Fire TV - build
+on:
+  push:
+    branches: [internet-fire-tv]
+    paths: ['Internet-Fire-TV/**', '.github/workflows/internet-fire-tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Testar política de rede
+        working-directory: Internet-Fire-TV
+        run: |
+          mkdir -p /tmp/internet-tests
+          javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine}.java tests/PolicyTest.java
+          java -cp /tmp/internet-tests com.firetv.internet.PolicyTest
+          node --check app/src/main/assets/shield.js
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar release
+        working-directory: Internet-Fire-TV
+        run: gradle --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internet-unsigned
+          path: Internet-Fire-TV/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - name: Preparar candidato alinhado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 Internet-Fire-TV/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'github-actions'
+          git add -f aligned.apk
+          git commit -m "Preparar Internet para assinatura Central"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/build-internet-$GITHUB_RUN_ID"

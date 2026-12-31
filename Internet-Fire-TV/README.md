@@ -1,0 +1,47 @@
+# Internet — Fire TV Stick
+Navegador Android nativo original, versionName 1.0.0, versionCode 100, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
+
+## Estrutura
+- `app/src/main/AndroidManifest.xml`: launcher TV, landscape, intents da Central e instalador.
+- `MainActivity.java`, `HomeView.java`, `TvUi.java`: UI, relógio, barra de endereço, D-Pad, tela cheia, abas e menus.
+- `BookmarkStore.java`: favoritos e histórico local.
+- `PointerLayer.java`: cursor sobre a WebView, aceleração e rolagem de borda.
+- `FilterEngine.java`, `FilterStore.java`, `assets/seed_filters.txt`, `assets/shield.js`: filtros de rede e scripts.
+- `CacheManager.java`: medição periódica e limpeza a partir de 70 MiB.
+- `CentralUpdater.java`, `UpdateProvider.java`: atualização interna verificada e entrega ao instalador do Fire OS.
+- `tests/PolicyTest.java`: testes de política e filtros.
+- `tv-update.json`: manifesto de atualização na raiz da branch, preenchido pelo fluxo central-sign.
+
+## Controle remoto
+Setas navegam a Home; OK abre, OK longo ou Menu em favorito dá acesso a edição, ordem, exclusão e espelhos. Na página, setas movem o cursor (rolagem nas bordas) e OK clica. Menu traz ações sem depender de toque. Voltar fecha vídeo em tela cheia, volta no histórico, fecha a aba sem histórico quando há outras, retorna à Home e só então sai. A opção Tela cheia / barra oculta o cabeçalho. Modo foco/cursor permite foco HTML nativo. Teclas de mídia controlam vídeos acessíveis na página principal. A troca de abas suspende a página e restaura seu histórico quando possível; mídia em aba inativa não continua tocando.
+
+## Escudo
+O filtro local está ativo desde o primeiro uso. EasyList e EasyPrivacy são consultadas por HTTPS, fora da thread da interface, aproximadamente diariamente quando o app é iniciado. Implementação própria de subconjunto ABP: hosts ancorados, hosts file, exceções incondicionais, third-party simples e prefixos literais de caminho. Regras complexas, procedurais, regex e opções de tipo/domínio não suportadas são ignoradas, não reinterpretadas. Acesso externo a apps, pop-ups, iframes publicitários e redirecionamentos inesperados são bloqueados; redirecionamentos de domínio legítimos podem exigir confirmação. Rede inicial e service workers passam pelos filtros quando suportados; redirecionamentos de subrecursos, blob/data, respostas internas e anúncios na mesma origem não são integralmente interceptáveis pela API. CSS e script no início do documento quando suportado, com fallback em onPageStarted/Finished. YouTube: endpoints conhecidos, ocultação de banners e tentativa de clicar em Pular anúncio / silenciar anúncio identificado pelo player. Sem garantia de bloqueio absoluto, reprodução perfeita ou login no YouTube; não bloqueia o domínio googlevideo.com inteiro. Escudo pode ser desativado se necessário. Contagem = solicitações de rede e popups/redirects observados, não anúncios únicos; não inclui todos os bloqueios cosméticos em frames.
+
+## Armazenamento e privacidade
+Medição de disco em worker a cada 30 s e após carregamento; 70 MiB = 73.400.320 bytes. Limpa cache via API da WebView e temporários próprios, mantendo cookies, favoritos, Local Storage e IndexedDB. O perfil completo e uso de origem são exibidos separadamente: 70 MiB é orçamento de cache, não teto garantido de todos os dados persistentes. Deletar todo WebStorage automaticamente pode desconectar usuários, por isso é ação manual explícita. A WebView ativa é pausada no background e liberada ao destruir activity; sem analytics. Filtros e preferências ficam em filesDir. Não há bypass de SSL. HTTP legado permitido para endereços digitados; atualização somente HTTPS.
+
+## Compilar
+Abra Internet-Fire-TV no Android Studio, JDK 17, Android SDK 35, AGP 8.7.3 e Gradle 8.9. Também:
+```sh
+gradle :app:assembleDebug
+gradle :app:assembleRelease
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+A versão debug não compartilha a assinatura da Central; para instalar atualizações oficiais use o APK assinado pela Central e a mesma identidade de pacote. Não publique a chave. Use o instalador nativo (o Fire OS exige confirmação/instalação de fontes desconhecidas; não há instalação silenciosa ou relançamento garantido sem privilégio). Em uma instalação anterior assinada por outra chave, pode ser necessário migrar de forma explícita. Não desinstale sem preservar dados.
+
+## Central de publicação
+Branch `internet-fire-tv`, pacote `com.firetv.internet`, workflow Internet Fire TV - build, chave permanente da Central Fire TV, release `central-internet-N/Internet-N.apk`. Verifica código crescente, origem de build, pacote, ausência de debuggable, SHA-256 do APK e certificado. O app busca o manifesto na branch e valida o mesmo certificado antes de solicitar instalação. A Central de voz existente pode encaminhar o intent com.firetv.central.OPEN. Não substitui os outros apps.
+
+## Referências técnicas
+Arquitetura independente inspirada nas ideias e documentação/código consultados de [BraveFire TV (MIT)](https://github.com/n3ur0m4ncr/brave-fire-tv), [mkTV (Apache-2.0)](https://github.com/MKTVHub/mkTV), [PanGalacticMonkey Slim (GPL-3.0)](https://github.com/burnSYMBOL/PanGalacticMonkey) e [Ember](https://github.com/BPRVT/Ember) (licença não identificada na metadata consultada). Nenhum trecho de código ou identidade visual de terceiros foi copiado; as ideias foram implementadas de forma própria. EasyList/EasyPrivacy são fontes externas atualizadas no dispositivo; não são redistribuídas neste projeto. 
+Favoritos fornecidos pelo usuário não foram validados em condições reais e podem mudar; use fontes autorizadas.
+
+## Testes
+```sh
+mkdir -p /tmp/internet-tests
+javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine}.java tests/PolicyTest.java
+java -cp /tmp/internet-tests com.firetv.internet.PolicyTest
+node --check app/src/main/assets/shield.js
+```
+Teste físico do Fire Stick, login e reprodução em todos os sites, efetividade dos filtros em YouTube, e stress prolongado de cache exigem validação no aparelho.

@@ -1,0 +1,315 @@
+package com.firetv.internet;
+
+import android.app.*;
+import android.app.SearchManager;
+import android.content.*;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.*;
+import android.text.InputType;
+import android.view.*;
+import android.view.inputmethod.*;
+import android.webkit.*;
+import android.widget.*;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Navegador exclusivo para TV: UI nativa e uma única WebView viva, mesmo com várias abas. */
+public final class MainActivity extends Activity implements HomeView.Actions {
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ArrayList<Tab> tabs=new ArrayList<>();
+    private int active=0;
+    private static final int MAX_TABS=6;
+    private static final long CACHE_INTERVAL=30000;
+    private FrameLayout root,webArea;
+    private LinearLayout browser,toolbar;
+    private HomeView home;
+    private WebView web;
+    private PointerLayer pointer;
+    private Button shieldButton,menuButton;
+    private TextView pageTitle;
+    private View fullView;
+    private WebChromeClient.CustomViewCallback fullCallback;
+    private BookmarkStore store;
+    private FilterStore filters;
+    private CacheManager cache;
+    private CentralUpdater updater;
+    private boolean atHome=true,pointerMode=true,foreground=false,dialogOpen=false;
+    private volatile boolean shield=true;
+    private String agent="Mobile",shieldJs="",nativeUa="";
+    private volatile String currentPage="";
+    private String allowedOnce="";
+    private long allowedUntil=0, gestureUntil=0;
+    private final AtomicInteger blocked=new AtomicInteger();
+    private int popupCount=0;
+    private static class Tab{String url="",title="Nova aba";Bundle snapshot;}
+    private final Runnable clock=new Runnable(){public void run(){if(home!=null)home.tick();ui.postDelayed(this,60000-System.currentTimeMillis()%60000);}};
+    private final Runnable maintenance=new Runnable(){public void run(){measure(false);ui.postDelayed(this,CACHE_INTERVAL);}};
+    private final Runnable shieldCounter=new Runnable(){public void run(){
+        if(web!=null&&foreground&&!atHome){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
+        ui.postDelayed(this,1000);
+    }};
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        immersive();store=new BookmarkStore(this);filters=new FilterStore(this);cache=new CacheManager(this);updater=new CentralUpdater(this);
+        shield=store.prefs.getBoolean("shield",true);agent=store.prefs.getString("agent","Mobile");shieldJs=readAsset("shield.js");
+        root=new FrameLayout(this);root.setBackgroundColor(TvUi.BG);setContentView(root);tabs.add(new Tab());
+        if(state!=null){
+            ArrayList<String> urls=state.getStringArrayList("urls");if(urls!=null&&!urls.isEmpty()){tabs.clear();for(String u:urls){Tab t=new Tab();t.url=Urls.web(u)?u:"";tabs.add(t);}active=Math.min(tabs.size()-1,Math.max(0,state.getInt("active",0)));}
+        }
+        showHome();filters.refresh(false,()->ui.post(()->renderShield()));
+        ui.post(clock);ui.postDelayed(maintenance,CACHE_INTERVAL);ui.post(shieldCounter);
+        // Intercepta também recursos de service worker quando suportado pela WebView.
+        try{ServiceWorkerController sc=ServiceWorkerController.getInstance();sc.getServiceWorkerWebSettings().setAllowFileAccess(false);sc.getServiceWorkerWebSettings().setAllowContentAccess(false);
+            sc.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){return intercept(r);}});
+        }catch(RuntimeException|LinkageError ignored){}
+        if(state!=null&&!state.getBoolean("home",true)&&!tabs.get(active).url.isEmpty())showBrowser();
+        route(getIntent());
+    }
+    private String readAsset(String file){try(InputStream in=getAssets().open(file);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[4096];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toString("UTF-8");}catch(IOException e){return "";}}
+    private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);route(i);}
+    private void route(Intent i){
+        if(i==null||!"com.firetv.central.OPEN".equals(i.getAction()))return;
+        String q=i.getStringExtra(SearchManager.QUERY);if(q==null||q.trim().isEmpty()){showHome();return;}if(q.length()>240)return;
+        String low=q.toLowerCase(Locale.ROOT).replace("multinacionais","multicanais");
+        for(BookmarkStore.Item f:store.favorites){if(f.name.toLowerCase(Locale.ROOT).split(" •")[0].equals(low)){navigate(f.url);return;}}
+        navigate(Urls.address(q));
+    }
+    private void showHome(){
+        exitFullscreen();atHome=true;pointerMode=false;
+        if(web!=null){pauseMedia();web.onPause();web.pauseTimers();}
+        root.removeAllViews();home=new HomeView(this,store,this);root.addView(home,new FrameLayout.LayoutParams(-1,-1));
+    }
+    private void showBrowser(){
+        atHome=false;home=null;pointerMode=true;
+        root.removeAllViews();browser=TvUi.column(this);browser.setBackgroundColor(TvUi.BG);root.addView(browser,new FrameLayout.LayoutParams(-1,-1));
+        toolbar=TvUi.row(this);toolbar.setPadding(TvUi.dp(this,8),TvUi.dp(this,4),TvUi.dp(this,8),TvUi.dp(this,4));
+        menuButton=TvUi.button(this,"Início",this::showHome);toolbar.addView(menuButton,new LinearLayout.LayoutParams(TvUi.dp(this,78),TvUi.dp(this,43)));TvUi.gap(toolbar,7);
+        Button address=TvUi.button(this,"Endereço",this::address);toolbar.addView(address,new LinearLayout.LayoutParams(TvUi.dp(this,102),TvUi.dp(this,43)));TvUi.gap(toolbar,6);
+        pageTitle=TvUi.text(this,tabs.get(active).title,16,TvUi.TEXT);pageTitle.setSingleLine(true);pageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);toolbar.addView(pageTitle,new LinearLayout.LayoutParams(0,-2,1));
+        shieldButton=TvUi.button(this,"Escudo • 0",this::shieldDialog);toolbar.addView(shieldButton,new LinearLayout.LayoutParams(TvUi.dp(this,145),TvUi.dp(this,43)));TvUi.gap(toolbar,6);
+        Button menu=TvUi.button(this,"Menu",this::browserMenu);toolbar.addView(menu,new LinearLayout.LayoutParams(TvUi.dp(this,76),TvUi.dp(this,43)));browser.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        webArea=new FrameLayout(this);browser.addView(webArea,new LinearLayout.LayoutParams(-1,0,1));
+        if(web==null)createWeb();else{if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.onResume();web.resumeTimers();}
+        web.onResume();web.resumeTimers();webArea.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        pointer=new PointerLayer(this);webArea.addView(pointer,new FrameLayout.LayoutParams(-1,-1));web.requestFocus();
+        renderShield();
+    }
+    private void createWeb(){
+        web=new WebView(this);web.setBackgroundColor(0xff101010);web.setFocusable(true);web.setFocusableInTouchMode(true);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
+        s.setSafeBrowsingEnabled(true);s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setGeolocationEnabled(false);nativeUa=s.getUserAgentString();applyAgent();
+        CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setDownloadListener((url,ua,disposition,mime,length)->toast("Downloads de sites desativados. Atualizações somente pela Central."));
+        web.setWebViewClient(new BrowserClient());web.setWebChromeClient(new ChromeClient());
+        if(shield&&!shieldJs.isEmpty())try{if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))WebViewCompat.addDocumentStartJavaScript(web,shieldJs,Collections.singleton("*"));}catch(RuntimeException|LinkageError ignored){}
+        Tab t=tabs.get(active);boolean restored=false;
+        if(t.snapshot!=null){try{restored=web.restoreState(t.snapshot)!=null;}catch(RuntimeException ignored){}}
+        t.snapshot=null;
+        if(!restored&&Urls.web(t.url)){authorize(t.url);web.loadUrl(t.url);}
+    }
+    private void applyAgent(){
+        if(web==null)return;
+        String ua=nativeUa;
+        if("Desktop".equals(agent))ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
+        if("TV".equals(agent))ua="Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
+        web.getSettings().setUserAgentString(ua);
+    }
+    private void authorize(String url){allowedOnce=url;allowedUntil=SystemClock.elapsedRealtime()+10000;}
+    private void navigate(String url){
+        if(!Urls.web(url)){toast("Endereço HTTP/HTTPS inválido");return;}
+        if(shield&&filters.blocks(url,"")){toast("Escudo bloqueou o domínio");blocked.incrementAndGet();return;}
+        if(atHome){Tab t=tabs.get(active);if(web==null)t.url="";showBrowser();}
+        authorize(url);web.loadUrl(url);
+    }
+    private boolean explicitlyAllowed(String to){return SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);}
+    private WebResourceResponse intercept(WebResourceRequest r){
+        String u=r.getUrl().toString();
+        if(shield&&filters.blocks(u,currentPage)){blocked.incrementAndGet();return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+        return null;
+    }
+    private final class BrowserClient extends WebViewClient{
+        @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){return intercept(r);}
+        @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+            String to=r.getUrl().toString();
+            if(!Urls.web(to)){
+                // URLs blob/data de recursos não são handoffs de app; jamais abra intent/market externos.
+                if(!r.isForMainFrame()&&(to.startsWith("blob:")||to.startsWith("data:")||to.equals("about:blank")))return false;
+                blocked.incrementAndGet();if(r.isForMainFrame())toast("Abertura de aplicativo externo bloqueada");return true;
+            }
+            if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();return true;}
+            if(!r.isForMainFrame())return false;
+            boolean trusted=explicitlyAllowed(to);
+            boolean gesture=r.hasGesture() || (!r.isRedirect()&&SystemClock.elapsedRealtime()<gestureUntil);
+            if(!shield||Urls.navigationAllowed(currentPage,to,gesture,trusted,false))return false;
+            blocked.incrementAndGet();
+            // O usuário decide sobre redirecionamentos legítimos (ex.: autenticação).
+            if(!dialogOpen&&foreground&&!atHome){
+                dialogOpen=true;
+                AlertDialog dialog=new AlertDialog.Builder(MainActivity.this).setTitle("Redirecionamento bloqueado").setMessage("O site tentou abrir "+Urls.host(to)+". Continuar somente se você reconhece esse destino.").setNegativeButton("Ficar na página",null).setPositiveButton("Abrir uma vez",(d,w)->navigate(to)).create();
+                dialog.setOnDismissListener(d->dialogOpen=false);dialog.show();
+            }return true;
+        }
+        @Override public void onPageStarted(WebView v,String url,Bitmap b){
+            if(v!=web)return;
+            if(Urls.web(url)){currentPage=url;tabs.get(active).url=url;blocked.set(0);popupCount=0;pageTitle.setText(Urls.host(url));}
+            if(shield)v.evaluateJavascript(shieldJs,null);
+        }
+        @Override public void onPageFinished(WebView v,String url){
+            if(v!=web)return;
+            if(Urls.web(url)){currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
+            if(shield)v.evaluateJavascript(shieldJs,null);CookieManager.getInstance().flush();measure(false);
+        }
+        @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+            if(v==web&&r.isForMainFrame()&&foreground&&!atHome)toast("Página indisponível. Menu → Recarregar ou Início → outro espelho.");
+        }
+        @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();toast("Certificado HTTPS inválido: acesso cancelado.");}
+        @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+            if(v==web){
+                if(v.getParent()!=null)((ViewGroup)v.getParent()).removeView(v);v.destroy();web=null;exitFullscreen();
+                if(!atHome&&!isFinishing()){showHome();toast("A página foi encerrada para liberar memória. Abra novamente.");}
+            }else v.destroy();
+            return true;
+        }
+    }
+    private final class ChromeClient extends WebChromeClient{
+        @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message result){blocked.incrementAndGet();return false;}
+        @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
+        @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
+        @Override public void onShowCustomView(View v,CustomViewCallback callback){
+            if(fullView!=null){callback.onCustomViewHidden();return;}
+            fullView=v;fullCallback=callback;root.removeAllViews();root.addView(v,new FrameLayout.LayoutParams(-1,-1));
+            pointer=new PointerLayer(MainActivity.this);root.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;immersive();
+        }
+        @Override public void onHideCustomView(){exitFullscreen();}
+    }
+    private void exitFullscreen(){
+        if(fullView==null)return;
+        root.removeAllViews();fullView=null;WebChromeClient.CustomViewCallback cb=fullCallback;fullCallback=null;if(cb!=null)cb.onCustomViewHidden();
+        if(!atHome&&browser!=null){root.addView(browser,new FrameLayout.LayoutParams(-1,-1));pointer=new PointerLayer(this);if(webArea!=null){while(webArea.getChildCount()>1)webArea.removeViewAt(webArea.getChildCount()-1);webArea.addView(pointer,new FrameLayout.LayoutParams(-1,-1));}pointerMode=true;}immersive();
+    }
+    private void pauseMedia(){if(web!=null)web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);}
+    private void hibernate(boolean snapshot){
+        exitFullscreen();if(web==null)return;pauseMedia();Tab t=tabs.get(active);
+        if(Urls.web(web.getUrl()==null?"":web.getUrl()))t.url=web.getUrl();
+        if(snapshot){Bundle b=new Bundle();web.saveState(b);t.snapshot=b;}
+        web.stopLoading();web.onPause();web.pauseTimers();if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
+        web.destroy();web=null;currentPage="";blocked.set(0);popupCount=0;
+    }
+    private void selectTab(int i){if(i<0||i>=tabs.size())return;if(i!=active){hibernate(true);active=i;}if(tabs.get(active).url.isEmpty())showHome();else showBrowser();}
+    private void newTab(){if(tabs.size()>=MAX_TABS){toast("Limite de seis abas. Feche uma primeiro.");return;}hibernate(true);tabs.add(new Tab());active=tabs.size()-1;showHome();}
+    private void closeTab(){hibernate(false);tabs.remove(active);if(tabs.isEmpty())tabs.add(new Tab());active=Math.max(0,Math.min(active,tabs.size()-1));if(tabs.get(active).url.isEmpty())showHome();else showBrowser();}
+    private void renderShield(){if(shieldButton!=null)shieldButton.setText(shield?"Escudo • "+(blocked.get()+popupCount):"Escudo desligado");}
+    private void shieldDialog(){
+        new AlertDialog.Builder(this).setTitle("Escudo "+(shield?"ativo":"desligado")).setMessage("Bloqueios nesta página: "+(blocked.get()+popupCount)+"\nRegras carregadas: "+filters.count()+"\nDesative temporariamente se um site legítimo não funcionar.").setPositiveButton(shield?"Desativar":"Ativar",(d,w)->{
+            shield=!shield;store.prefs.edit().putBoolean("shield",shield).apply();if(!atHome){hibernate(false);showBrowser();}renderShield();
+        }).setNegativeButton("Fechar",null).show();
+    }
+    @Override public void address(){editText("Endereço ou pesquisa",atHome?"":tabs.get(active).url,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,s->{if(!s.trim().isEmpty())navigate(Urls.address(s));});}
+    private interface Value{void set(String s);}
+    private void editText(String title,String initial,int type,Value callback){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(type);input.setText(initial);input.selectAll();
+        AlertDialog d=new AlertDialog.Builder(this).setTitle(title).setView(input).setPositiveButton("OK",(dialog,w)->callback.set(input.getText().toString())).setNegativeButton("Cancelar",null).create();
+        d.setOnShowListener(v->{input.requestFocus();d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);});
+        d.show();input.setImeOptions(EditorInfo.IME_ACTION_GO);input.setOnEditorActionListener((v,id,event)->{if(id==EditorInfo.IME_ACTION_GO||id==EditorInfo.IME_ACTION_DONE){callback.set(input.getText().toString());d.dismiss();return true;}return false;});
+    }
+    @Override public void open(int i){if(i>=0&&i<store.favorites.size())navigate(store.favorites.get(i).url);}
+    @Override public void add(){editBookmark(-1,atHome?"":tabs.get(active).url,atHome?"":tabs.get(active).title);}
+    private void editBookmark(int i,String url,String title){
+        LinearLayout layout=TvUi.column(this);layout.setPadding(TvUi.dp(this,20),0,TvUi.dp(this,20),0);
+        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Nome do favorito");name.setText(title);
+        EditText address=new EditText(this);address.setSingleLine(true);address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setHint("https://");address.setText(url);
+        layout.addView(name);layout.addView(address);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(i<0?"Adicionar favorito":"Editar favorito").setView(layout).setPositiveButton("Salvar",null).setNegativeButton("Cancelar",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String u=address.getText().toString().trim();String n=name.getText().toString().trim();
+            if(!Urls.web(u)){if(Urls.web("https://"+u))u="https://"+u;else{address.setError("Digite uma URL válida");return;}}
+            store.put(i,new BookmarkStore.Item(n.isEmpty()?Urls.host(u):n,u));dialog.dismiss();if(atHome)showHome();toast("Favorito salvo");
+        }));dialog.show();
+    }
+    @Override public void options(int i){
+        if(i<0||i>=store.favorites.size())return;BookmarkStore.Item item=store.favorites.get(i);
+        new AlertDialog.Builder(this).setTitle(item.name).setItems(new String[]{"Abrir","Editar","Mover para antes","Mover para depois","Abrir outros espelhos","Excluir"},(d,w)->{
+            if(w==0)open(i);else if(w==1)editBookmark(i,item.url,item.name);else if(w==2||w==3){store.move(i,w==2?-1:1);showHome();}else if(w==4){
+                ArrayList<BookmarkStore.Item> mirrors=new ArrayList<>();String group=item.name.split(" •")[0];
+                for(BookmarkStore.Item f:store.favorites)if(f.name.startsWith(group))mirrors.add(f);
+                String[] labels=new String[mirrors.size()];for(int j=0;j<labels.length;j++)labels[j]=Urls.host(mirrors.get(j).url);
+                new AlertDialog.Builder(this).setTitle("Espelhos disponíveis nos favoritos").setItems(labels,(md,m)->navigate(mirrors.get(m).url)).setNegativeButton("Voltar",null).show();
+            }else new AlertDialog.Builder(this).setTitle("Excluir "+item.name+"?").setPositiveButton("Excluir",(x,y)->{store.delete(i);showHome();}).setNegativeButton("Cancelar",null).show();
+        }).setNegativeButton("Voltar",null).show();
+    }
+    @Override public void history(){
+        if(store.history.isEmpty()){toast("Histórico vazio");return;}
+        String[] labels=new String[store.history.size()];for(int i=0;i<labels.length;i++)labels[i]=store.history.get(i).name+" • "+Urls.host(store.history.get(i).url);
+        new AlertDialog.Builder(this).setTitle("Histórico").setItems(labels,(d,w)->navigate(store.history.get(w).url)).setNegativeButton("Fechar",null).setNeutralButton("Limpar",(d,w)->{store.clearHistory();toast("Histórico limpo");}).show();
+    }
+    @Override public void tabs(){
+        String[] list=new String[tabs.size()+2];for(int i=0;i<tabs.size();i++)list[i]=(i==active?"● ":"○ ")+tabs.get(i).title;list[tabs.size()]="+ Nova aba";list[tabs.size()+1]="Fechar aba atual";
+        new AlertDialog.Builder(this).setTitle("Abas • "+tabs.size()+"/"+MAX_TABS).setItems(list,(d,w)->{if(w<tabs.size())selectTab(w);else if(w==tabs.size())newTab();else closeTab();}).setNegativeButton("Voltar",null).show();
+    }
+    private void browserMenu(){
+        String[] entries={"Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Tela cheia / barra","Modo foco / cursor","Configurações","Central • Atualizar"};
+        new AlertDialog.Builder(this).setTitle("Internet").setItems(entries,(d,w)->{
+            switch(w){case 0:showHome();break;case 1:tabs();break;case 2:add();break;case 3:history();break;case 4:web.reload();break;case 5:if(web.canGoBack())web.goBack();else showHome();break;
+                case 6:toolbar.setVisibility(toolbar.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);pointerMode=true;pointer.setVisibility(View.VISIBLE);break;
+                case 7:pointerMode=!pointerMode;pointer.setVisibility(pointerMode?View.VISIBLE:View.GONE);web.requestFocus();toast(pointerMode?"Cursor ativo":"Foco nativo ativo");break;
+                case 8:settings();break;case 9:update();break;}
+        }).setNegativeButton("Voltar",null).show();
+    }
+    @Override public void settings(){
+        String[] items={"User-Agent: "+agent,"Escudo: "+(shield?"Ativo":"Desligado"),"Atualizar filtros • "+filters.count()+" regras","Cache: "+mb(cache.cacheBytes)+" / 70 MB","Limpar cache agora","Apagar dados de sites (pode desconectar)","Central • Verificar atualização"};
+        new AlertDialog.Builder(this).setTitle("Configurações").setItems(items,(d,w)->{
+            switch(w){case 0:String[] agents={"Mobile","Desktop","TV"};new AlertDialog.Builder(this).setTitle("User-Agent").setSingleChoiceItems(agents,Arrays.asList(agents).indexOf(agent),(ad,i)->{agent=agents[i];store.prefs.edit().putString("agent",agent).apply();if(web!=null){applyAgent();web.reload();}ad.dismiss();}).setNegativeButton("Voltar",null).show();break;
+                case 1:shieldDialog();break;case 2:filters.refresh(true,()->ui.post(()->toast("Filtros ativos: "+filters.count())));toast("Verificando listas…");break;
+                case 3:measure(false);new AlertDialog.Builder(this).setTitle("Armazenamento").setMessage("Cache: "+mb(cache.cacheBytes)+" MB\nPerfil WebView: "+mb(cache.profileBytes)+" MB\nDados de origem: "+mb(cache.quotaUsage)+" MB\nLogin e preferências persistentes ficam preservados.").setPositiveButton("OK",null).show();break;
+                case 4:measure(true);break;
+                case 5:new AlertDialog.Builder(this).setTitle("Apagar dados de sites?").setMessage("Isso pode desconectar contas. Favoritos serão mantidos.").setPositiveButton("Apagar",(a,b)->{WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(value->CookieManager.getInstance().flush());measure(true);toast("Dados de sites removidos");}).setNegativeButton("Cancelar",null).show();break;
+                case 6:update();break;}
+        }).setNegativeButton("Voltar",null).show();
+    }
+    private static String mb(long n){return String.format(Locale.US,"%.1f",n/(1024d*1024));}
+    private void measure(boolean force){if(cache==null||isDestroyed())return;cache.check(web,force,cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
+    @Override public void update(){updater.check();}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==701)updater.permissionResult();}
+    private void toast(String s){if(!isFinishing())Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        int k=e.getKeyCode();
+        if(!atHome&&(k==KeyEvent.KEYCODE_MENU)){
+            if(e.getAction()==KeyEvent.ACTION_UP){if(fullView!=null){exitFullscreen();}else if(toolbar.getVisibility()==View.GONE){toolbar.setVisibility(View.VISIBLE);pointerMode=false;pointer.setVisibility(View.GONE);menuButton.requestFocus();}else browserMenu();}
+            return true;
+        }
+        if(!atHome&&web!=null){
+            if(k==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||k==KeyEvent.KEYCODE_MEDIA_PLAY||k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||k==KeyEvent.KEYCODE_MEDIA_REWIND){
+                if(e.getAction()==KeyEvent.ACTION_DOWN){
+                    String action=k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE?"v.pause()":"v.paused?v.play():v.pause()";
+                    web.evaluateJavascript("(function(){let a=[...document.querySelectorAll('video,audio')];let v=a.find(x=>!x.paused)||a[0];if(v){"+action+"}})()",null);
+                }return true;
+            }
+            if(pointerMode&&pointer!=null){
+                boolean dir=k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN||k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT;
+                if(dir){if(e.getAction()==KeyEvent.ACTION_DOWN)pointer.move(k,e.getRepeatCount(),fullView!=null?fullView:web);return true;}
+                if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP){gestureUntil=SystemClock.elapsedRealtime()+900;pointer.click(fullView!=null?fullView:web);}return true;}
+            }else if(k==KeyEvent.KEYCODE_DPAD_DOWN&&e.getAction()==KeyEvent.ACTION_DOWN&&toolbar!=null&&toolbar.hasFocus()){
+                pointerMode=true;pointer.setVisibility(View.VISIBLE);web.requestFocus();return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+    @Override public void onBackPressed(){
+        if(fullView!=null){exitFullscreen();return;}
+        if(atHome){finish();return;}
+        if(web!=null&&web.canGoBack()){web.goBack();return;}
+        if(tabs.size()>1){closeTab();return;}showHome();
+    }
+    @Override protected void onStart(){super.onStart();foreground=true;if(web!=null&&!atHome){web.onResume();web.resumeTimers();}}
+    @Override protected void onStop(){foreground=false;pauseMedia();if(web!=null){web.onPause();web.pauseTimers();}CookieManager.getInstance().flush();super.onStop();}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=TRIM_MEMORY_RUNNING_LOW){for(int i=0;i<tabs.size();i++)if(i!=active)tabs.get(i).snapshot=null;measure(false);if(atHome)hibernate(false);}}
+    @Override protected void onSaveInstanceState(Bundle b){ArrayList<String> urls=new ArrayList<>();for(Tab t:tabs)urls.add(t.url);b.putStringArrayList("urls",urls);b.putInt("active",active);b.putBoolean("home",atHome);super.onSaveInstanceState(b);}
+    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);hibernate(false);filters.close();cache.close();updater.close();super.onDestroy();}
+}
