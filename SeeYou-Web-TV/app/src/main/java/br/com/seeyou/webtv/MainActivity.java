@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private RemoteFilterStore filters;
     private final AtomicLong blocked=new AtomicLong();
     private String navJs="",adJs="",lastSafe=WebPolicy.HOME;
+    private boolean liveOnly;
     private boolean early,loading=true,closed,scanning,pressure,cleanupPending,checkingMedia,backBusy,started;
     private long errorEpoch=0,menuDown=0;
     private final Runnable releaseBack=()->backBusy=false;
@@ -38,20 +39,21 @@ public final class MainActivity extends Activity {
     private final Runnable finishLoading=()->{if(!closed&&loading){web.stopLoading();showError("O carregamento demorou demais. Tente novamente.");}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        liveOnly="br.com.seeyou.aovivo".equals(getPackageName());
         tv.updates.Updates.start(this);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
         filters=new RemoteFilterStore(getApplicationContext());
-        navJs=asset("tv-navigation.js");adJs=asset("ad-cosmetic.js");
+        navJs=(liveOnly?"window.__seeyouLiveOnly=true;\n":"")+asset("tv-navigation.js");adJs=asset("ad-cosmetic.js");
         web=new WebView(this);web.setBackgroundColor(Color.BLACK);web.setFocusable(true);web.setFocusableInTouchMode(true);
         root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP);root.addView(progress,pp);
         buildError();configure();immersive();
-        navigate(WebPolicy.HOME);
+        navigate(homeUrl());
         // Load cached rules asynchronously, then update without blocking first render.
-        handler.postDelayed(()->{if(!closed)filters.refresh(false);},1200);
+        handler.postDelayed(()->{if(!closed)filters.refresh(false);},liveOnly?5000:1200);
     }
     private int dp(int n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
     private String asset(String name){try(InputStream in=getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -66,7 +68,7 @@ public final class MainActivity extends Activity {
         TextView title=new TextView(this);title.setText("Não foi possível conectar");title.setTextSize(28);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);errorPanel.addView(title);
         errorText=new TextView(this);errorText.setTextColor(0xffc1d1e0);errorText.setTextSize(16);errorText.setGravity(Gravity.CENTER);errorText.setPadding(0,dp(10),0,dp(20));errorPanel.addView(errorText);
         Button retry=new Button(this);retry.setText("Tentar novamente");retry.setFocusableInTouchMode(true);styleRecoveryButton(retry);retry.setId(View.generateViewId());retry.setOnClickListener(v->navigate(lastSafe));errorPanel.addView(retry);
-        Button home=new Button(this);home.setText("Voltar ao início");home.setFocusableInTouchMode(true);styleRecoveryButton(home);home.setId(View.generateViewId());home.setOnClickListener(v->goHome());errorPanel.addView(home);
+        Button home=new Button(this);home.setText(liveOnly?"Voltar ao Ao Vivo":"Voltar ao início");home.setFocusableInTouchMode(true);styleRecoveryButton(home);home.setId(View.generateViewId());home.setOnClickListener(v->goHome());errorPanel.addView(home);
         retry.setNextFocusDownId(home.getId());home.setNextFocusUpId(retry.getId());
         root.addView(errorPanel,new FrameLayout.LayoutParams(-1,-1));errorPanel.setTag(retry);
     }
@@ -153,11 +155,12 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap f){
                 if(!WebPolicy.firstParty(u)&&!(authAllowed&&WebPolicy.googleLogin(u))){v.stopLoading();return;}
                 if(WebPolicy.firstParty(u))lastSafe=u;
+                rememberLive(u);
                 loading=true;progress.setVisibility(View.VISIBLE);progress.setProgress(0);restoreWeb();
                 handler.removeCallbacks(finishLoading);handler.postDelayed(finishLoading,30000);
             }
             @Override public void onPageFinished(WebView v,String u){
-                if(closed)return;loading=false;progress.setVisibility(View.GONE);handler.removeCallbacks(finishLoading);
+                if(closed)return;rememberLive(u);loading=false;progress.setVisibility(View.GONE);handler.removeCallbacks(finishLoading);
                 if(WebPolicy.firstParty(u)&&errorPanel.getVisibility()!=View.VISIBLE){if(!early)v.evaluateJavascript(navJs+"\n"+adJs,null);v.requestFocus();final long epoch=errorEpoch;handler.postDelayed(()->inspectBlank(epoch),10000);}
                 scan();maybeClean();
             }
@@ -291,14 +294,17 @@ public final class MainActivity extends Activity {
         backBusy=true;handler.removeCallbacks(releaseBack);handler.postDelayed(releaseBack,1800);
         web.evaluateJavascript("typeof window.__webtvBack==='function'&&window.__webtvBack()",value->{
             handler.removeCallbacks(releaseBack);backBusy=false;if(closed||web==null||"true".equals(value))return;
+            if(liveOnly){confirmExit();return;}
             if(web.canGoBack()){web.goBack();return;}
             if(!WebPolicy.HOME.equals(web.getUrl())){goHome();return;}
             confirmExit();
         });
     }
-    private void confirmExit(){AlertDialog d=new AlertDialog.Builder(this).setTitle("Sair do SeeYou Web?").setPositiveButton("Sair",(v,w)->finish()).setNegativeButton("Continuar",null).create();d.show();d.getButton(AlertDialog.BUTTON_NEGATIVE).setFocusableInTouchMode(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();}
+    private void confirmExit(){AlertDialog d=new AlertDialog.Builder(this).setTitle(liveOnly?"Sair do SeeYou Ao Vivo?":"Sair do SeeYou?").setPositiveButton("Sair",(v,w)->finish()).setNegativeButton("Continuar",null).create();d.show();d.getButton(AlertDialog.BUTTON_NEGATIVE).setFocusableInTouchMode(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();}
     private void toggleFullscreen(){if(web==null||closed)return;if(custom!=null){exitFull();return;}web.evaluateJavascript("window.__webtvScreen && window.__webtvScreen()",value->{if(!closed&&!"true".equals(value))Toast.makeText(this,"Abra um vídeo primeiro",Toast.LENGTH_SHORT).show();});}
-    private void goHome(){authAllowed=false;navigate(WebPolicy.HOME);}
+    private String homeUrl(){String url=liveOnly?getPreferences(MODE_PRIVATE).getString("live_url",""):"";return WebPolicy.livePage(url)?url:WebPolicy.HOME;}
+    private void rememberLive(String url){if(liveOnly&&WebPolicy.livePage(url))getPreferences(MODE_PRIVATE).edit().putString("live_url",url).apply();}
+    private void goHome(){authAllowed=false;if(liveOnly&&errorPanel.getVisibility()==View.VISIBLE){getPreferences(MODE_PRIVATE).edit().remove("live_url").apply();navigate(WebPolicy.HOME);}else navigate(homeUrl());}
     private void showTools(){
         String measured=total<0?"Medindo…":String.format(new Locale("pt","BR"),"%.1f MB de 70 MB%s",total/(1024f*1024f),estimated?" (estimativa)":"");
         LinearLayout controls=new LinearLayout(this);
@@ -307,7 +313,7 @@ public final class MainActivity extends Activity {
         cursor.setText("Ponteiro");screen.setText("Tela cheia");
         controls.addView(cursor,new LinearLayout.LayoutParams(0,-2,1));
         controls.addView(screen,new LinearLayout.LayoutParams(0,-2,1));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("SeeYou Web • controles").setView(controls)
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(liveOnly?"SeeYou Ao Vivo • controles":"SeeYou • controles").setView(controls)
             .setMessage("Armazenamento: "+measured+"\nPublicidade e redirecionamentos bloqueados: "+blocked.get()+"\n\n"+filters.status()+"\n\nLimpeza automática apenas do cache; sessões e preferências preservadas.")
             .setPositiveButton("Limpar cache",(d,w)->{cleanupPending=true;maybeClean();Toast.makeText(this,"Limpeza no próximo momento sem reprodução",Toast.LENGTH_SHORT).show();})
             .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Atualizações",(d,w)->tv.updates.Updates.central(this)).create();
@@ -349,7 +355,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();started=true;handler.removeCallbacks(storageTick);handler.post(storageTick);}
     @Override protected void onResume(){super.onResume();if(web!=null){web.onResume();if(!pressure)web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);}immersive();handler.postDelayed(()->{if(!closed&&filters!=null)filters.refresh(false);},1500);}
     @Override protected void onPause(){if(web!=null){web.onPause();CookieManager.getInstance().flush();}super.onPause();}
-    @Override protected void onStop(){started=false;handler.removeCallbacks(storageTick);if(custom==null&&cleanupPending&&!loading)clean();super.onStop();}
+    @Override protected void onStop(){if(web!=null)rememberLive(web.getUrl());started=false;handler.removeCallbacks(storageTick);if(custom==null&&cleanupPending&&!loading)clean();super.onStop();}
     @Override protected void onDestroy(){closed=true;handler.removeCallbacksAndMessages(null);if(filters!=null)filters.close();storageWorker.shutdownNow();
         if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(null);}catch(RuntimeException ignored){}}
         if(web!=null){root.removeView(web);web.stopLoading();web.destroy();web=null;}super.onDestroy();}

@@ -89,7 +89,7 @@ public final class Updates implements Application.ActivityLifecycleCallbacks {
   File temp=new File(folder,"download.tmp"),dest=new File(folder,"update.apk");
   for(String repo:Sources.all(app))try{
    String id=app.getPackageName();
-   String branch=id.equals("org.smarttube.stable")?"youtube-central-tv":"seeyou-web-tv-v1";
+   String branch=id.equals("org.smarttube.stable")?"youtube-central-tv":id.equals("br.com.seeyou.aovivo")?"seeyou-ao-vivo":"seeyou-web-tv-v1";
    ByteArrayOutputStream raw=new ByteArrayOutputStream();
    get("https://raw.githubusercontent.com/"+repo+"/"+branch+"/tv-update.json",raw,4096);
    JSONObject data=new JSONObject(raw.toString("UTF-8"));

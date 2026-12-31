@@ -6,6 +6,11 @@ public class WebPolicyTest{
  public static void main(String[] a){
   Map<String,String> video=Collections.singletonMap("Sec-Fetch-Dest","video"),script=Collections.singletonMap("Sec-Fetch-Dest","script");
   check(WebPolicy.firstParty("https://seeyou.tube/"),"home");
+  check(WebPolicy.livePage("https://seeyou.tube/live"),"live route");
+  check(WebPolicy.livePage("https://www.seeyou.tube/tv/ao-vivo?x=1"),"nested live route");
+  check(WebPolicy.livePage("https://seeyou.tube/#/live"),"hash live route");
+  check(!WebPolicy.livePage("https://seeyou.tube/series/live-action"),"not live route");
+  check(!WebPolicy.livePage("https://seeyou.tube.evil.test/live"),"reject spoofed live route");
   check(WebPolicy.firstParty("https://www.seeyou.tube/filmes"),"subdomain");
   check(!WebPolicy.firstParty("https://seeyou.tube.evil.test/"),"lookalike");
   check(!WebPolicy.firstParty("http://seeyou.tube/"),"https only");

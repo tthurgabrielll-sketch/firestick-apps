@@ -1,4 +1,10 @@
-# SeeYou Web TV 1.6.1 (independente)
+# SeeYou 1.7.0 e SeeYou Ao Vivo 1.0.0 (independentes)
+
+Revisão 13: seleção de títulos abre o link real para o player quando fornecido pela página; sem URL própria, o painel existente vira uma vista de detalhes em tela inteira, sem iniciar mídia antes da escolha. Séries abrem a lista de episódios pelo controle existente quando disponível. O retorno ao catálogo preserva o título e a rolagem. Ícones RGB opacos quadrados por densidade e banners 16:9 com nome.
+
+Variante Ao Vivo 1.0.0: pacote `br.com.seeyou.aovivo` (instalado lado a lado, sem substituir `br.com.seeyou.webtv`). Usa apenas a aba ao vivo da mesma página, aciona o controle real Ao vivo na primeira abertura e memoriza a rota observada para abrir diretamente nas próximas vezes. Abas de catálogo são ocultadas; busca, configurações, conta e guia permanecem. Reduz animações/efeitos da lista e adía o carregamento de imagens fora da tela. A rolagem acelerada e a tela cheia usam o mesmo código testado. Não copia, extrai ou redistribui canais, nem inventa uma API de catálogo. A conexão e o DOM remoto continuam determinando funcionamento e desempenho; teste com canais autorizados no Fire Stick físico pendente.
+
+Build normal: `gradle :app:assembleRelease`. Build Ao Vivo: `gradle -PseeYouLive=true :app:assembleRelease`. A Central consulta automaticamente `seeyou-ao-vivo/tv-update.json` para o pacote Ao Vivo e `seeyou-web-tv-v1/tv-update.json` para o pacote principal. Cada APK tem versão, manifesto e assinatura verificados separadamente.
 
 Revisão 12: sessão de reprodução contínua (novos episódios e players recriados), reconhecimento de controles de episódios, saída manual respeitada até a troca de mídia, rolagem por pressão mantida independente da taxa de repetição do controle, índice local de canais e rolagem do painel pelo ponteiro. 19 novos cenários de regressão.
 
@@ -28,4 +34,4 @@ Os testes Chromium usam um catálogo próprio local, teclado real, rolagem, foco
 Aumentos localizados: títulos de seção de 16 para 18 px, subtítulos e metadados do catálogo de 12 para 14 px, miniaturas de 10 para 12 px. Menu superior e título principal mantidos. Barra de rolagem azul semitransparente no documento e carrosséis. Sem zoom global nem nova barra de navegação.
 
 ### Regressão complementar — versão 11
-Com Python + Playwright, Chromium e FFmpeg instalados, execute `CHROMIUM_PATH=/caminho/para/chromium bash tests/regression/run.sh`. São 52 cenários adicionais (33 da revisão 11 e 19 da revisão 12), com vídeos de cor gerados localmente de 3 s e 20 s, catálogo sintético e rede externa abortada. O conjunto anterior cobre 50 verificações. O desempenho real depende do Fire OS, rede, servidor e WebView. O atualizador exige a mesma chave da versão distribuída; nenhuma atualização é promovida antes de verificar assinatura.
+Com Python + Playwright, Chromium e FFmpeg instalados, execute `CHROMIUM_PATH=/caminho/para/chromium bash tests/regression/run.sh`. São 67 cenários adicionais (33 da revisão 11, 19 da revisão 12 e 15 da revisão 13), com vídeos de cor gerados localmente de 3 s e 20 s, catálogo sintético e rede externa abortada. O conjunto anterior cobre 50 verificações. O desempenho real depende do Fire OS, rede, servidor e WebView. O atualizador exige a mesma chave da versão distribuída; nenhuma atualização é promovida antes de verificar assinatura.
