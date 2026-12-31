@@ -5,8 +5,7 @@
   window.__webTvRemote=true;
   const SELECT='button,a[href],input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]:not([tabindex="-1"]),video[controls],iframe';
   const css='.webtv-focused{outline:3px solid #7df4ff!important;outline-offset:3px!important;scroll-margin-top:85px;scroll-margin-bottom:20px}html{scroll-behavior:auto!important}';
-  // Measured from the live site's TV/desktop layout. Leave the top navigation and hero
-  // heading alone; increase only small labels, secondary metadata and section titles.
+  // Keep enlarged navigation inside the available space on narrow TVs.
   const readability=`
     h2.text-base{font-size:18px!important;line-height:1.25!important}
     p[class~="text-[15px]"]{font-size:17px!important;line-height:1.35!important}
@@ -14,9 +13,14 @@
     button .text-sm.font-semibold,button .text-sm.font-medium{font-size:16px!important;line-height:1.25!important}
     button .block.text-xs,button .text-xs.truncate,button .text-xs.text-zinc-400{font-size:14px!important;line-height:1.25!important}
     body h3.text-sm,body h3.text-xs{font-size:16px!important;line-height:1.25!important}
+    [data-tv-topbar] nav{min-width:0;overflow-x:auto;scrollbar-width:none;padding:6px;scroll-behavior:auto!important}
+    [data-tv-topbar] nav::-webkit-scrollbar{display:none}
+    [data-tv-topbar] nav button,[data-tv-topbar] .overflow-x-auto button{font-size:25px!important;line-height:1.16!important;padding-inline:7px!important;flex-shrink:0;white-space:nowrap;transition:none!important}
+    [data-tv-topbar] nav button.webtv-focused{outline-offset:-3px!important}
+    html[data-tv-live] .overflow-y-auto{scroll-behavior:auto!important}
     html[data-tv-live] .overflow-y-auto [role=button].group>.w-64,
-    html[data-tv-live] .w-64.shrink-0.pb-2{width:19rem!important}
-    html[data-tv-live] .overflow-y-auto [role=button].group .text-sm.font-semibold{font-size:20px!important;line-height:1.15!important}
+    html[data-tv-live] .w-64.shrink-0.pb-2{width:22rem!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group .text-sm.font-semibold{font-size:25px!important;line-height:1.15!important}
     html[data-tv-live] .overflow-y-auto [role=button].group [class~="text-[13px]"]{font-size:17px!important;line-height:1.18!important}
     html[data-tv-live] .overflow-y-auto [role=button].group [class~="text-[11px]"],
     html[data-tv-live] .overflow-y-auto [role=button].group .text-xs,
@@ -123,6 +127,33 @@
     return e&&e!==document.body&&e!==doc()&&valid(e)?e:focused&&valid(focused)?focused:null;
   }
   function textInput(e){return !!e&&(e.isContentEditable||e.matches('textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])'));}
+  let heldSince=0,heldDir='',lastGuide=0;
+  function guideStep(a,dir,repeat){
+    if(!a||!doc().hasAttribute('data-tv-live')||!a.matches('[role=button].group')||
+       !a.parentElement.classList.contains('overflow-y-auto')||modal())return false;
+    const now=performance.now(),box=a.parentElement;
+    if(!repeat||dir!==heldDir){heldSince=now;heldDir=dir;}
+    else if(now-lastGuide<55)return true;
+    lastGuide=now;
+    const ms=now-heldSince;
+    const count=!repeat?1:ms>1400?7:ms>700?4:2;
+    const prop=dir==='up'?'previousElementSibling':'nextElementSibling';
+    let target=a;
+    for(let i=0;i<count;i++){
+      const n=target[prop];
+      if(!n||!n.matches('[role=button].group')||n.getAttribute('aria-disabled')==='true')break;
+      target=n;
+    }
+    if(target===a)return repeat||dir==='down';
+    if(!valid(target))return false;
+    const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
+    const bottom=Math.min(innerHeight,bounds.bottom),top=Math.max(0,bounds.top);
+    if(r.bottom>bottom)box.scrollTop+=Math.ceil(r.bottom-bottom);
+    else if(r.top<top)box.scrollTop-=Math.ceil(top-r.top);
+    // One focus per jump. Avoid layout of the whole guide via scrollIntoView.
+    target.focus({preventScroll:true});
+    return document.activeElement===target;
+  }
   function move(direction){
     const scope=modal();let a=active();
     if(!a||(scope&&!scope.contains(a))||!visible(a)||!rect(a)){return focus(first());}
@@ -180,6 +211,7 @@
       if(textInput(a)&&(direction==='left'||direction==='right'||a.matches('textarea,select')||a.getAttribute('role')==='combobox'))return;
       if(a&&a.matches('video,iframe')||document.fullscreenElement)return;
       ev.preventDefault();ev.stopImmediatePropagation();
+      if((direction==='up'||direction==='down')&&guideStep(a,direction,ev.repeat))return;
       const now=performance.now();if(ev.repeat&&now-lastMove<75)return;lastMove=now;move(direction);return;
     }
     if(ev.key==='Enter'||ev.key==='Select'){

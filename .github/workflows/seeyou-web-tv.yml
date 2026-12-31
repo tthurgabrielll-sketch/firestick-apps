@@ -77,11 +77,11 @@ jobs:
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -p 4 SeeYou-Web-TV/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$bt/apksigner" sign --ks "$work/keystore" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/SeeYou-Web-TV-1.0.2.apk "$work/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs dist/SeeYou-Web-TV-1.0.2.apk
-          "$bt/aapt2" dump badging dist/SeeYou-Web-TV-1.0.2.apk | grep "name='br.com.seeyou.webtv' versionCode='3' versionName='1.0.2'"
+          "$bt/apksigner" sign --ks "$work/keystore" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/SeeYou-Web-TV-1.0.3.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/SeeYou-Web-TV-1.0.3.apk
+          "$bt/aapt2" dump badging dist/SeeYou-Web-TV-1.0.3.apk | grep "name='br.com.seeyou.webtv' versionCode='4' versionName='1.0.3'"
           rm -f dist/*.idsig
-          (cd dist && sha256sum SeeYou-Web-TV-1.0.2.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum SeeYou-Web-TV-1.0.3.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: seeyou-web-tv-apk
@@ -91,8 +91,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view seeyou-web-tv-v1.0.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view seeyou-web-tv-v1.0.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Existing release will not be overwritten."
             exit 1
           fi
-          gh release create seeyou-web-tv-v1.0.2 dist/SeeYou-Web-TV-1.0.2.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SeeYou Web TV 1.0.2" --prerelease --notes "Ao vivo com letras maiores e navegação direta entre canais. Menu inicial preservado."
+          gh release create seeyou-web-tv-v1.0.3 dist/SeeYou-Web-TV-1.0.3.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SeeYou Web TV 1.0.3" --prerelease --notes "Guia direito com rolagem acelerada ao segurar a seta. Canais e atalhos superiores em 25 px."
