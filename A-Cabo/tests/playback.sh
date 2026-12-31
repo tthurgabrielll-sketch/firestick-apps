@@ -1,0 +1,27 @@
+set -eu
+adb install A-Cabo.apk
+adb reverse tcp:8765 tcp:8765
+mkdir -p /tmp/acabo-media
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x360:rate=15 -t 45 -an -c:v libx264 -preset ultrafast -movflags +faststart /tmp/acabo-media/test.mp4
+python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/acabo-media &
+server=$!
+trap 'kill "$server"; adb logcat -b crash -d' EXIT
+key=$(printf countries/br.m3u | sha256sum | cut -d' ' -f1)
+adb shell run-as com.acabo.tv mkdir -p cache/playlists shared_prefs
+printf '#EXTM3U\n#EXTINF:-1,Teste 4x3\nhttp://127.0.0.1:8765/test.mp4\n' | adb shell "run-as com.acabo.tv sh -c 'cat > cache/playlists/$key.m3u'"
+printf '<map><long name="updated:countries/br.m3u" value="%s"/></map>' "$(date +%s000)" | adb shell "run-as com.acabo.tv sh -c 'cat > shared_prefs/catalog.xml'"
+adb shell am start -n com.acabo.tv/.MainActivity
+sleep 10
+adb shell input keyevent 23
+sleep 8
+adb logcat -d -s ACabo:I | grep 'Video frame rendered'
+adb shell input keyevent 23
+sleep 2
+adb shell input keyevent 20
+sleep 1
+adb shell input keyevent 4
+sleep 2
+adb logcat -d -s ACabo:I | grep 'Fullscreen true'
+adb logcat -d -s ACabo:I | grep 'Picture 1'
+adb logcat -d -s ACabo:I | grep 'Fullscreen false'
+adb shell dumpsys activity activities | grep 'mResumedActivity.*com.acabo.tv'

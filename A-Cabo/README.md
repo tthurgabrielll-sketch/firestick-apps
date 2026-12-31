@@ -12,3 +12,6 @@ Teste parser sem Android: `javac -d /tmp/acabo-test app/src/main/java/com/acabo/
 O teste adicional aceita o arquivo ZIP original como argumento e analisa os 5.050 arquivos sem acessar seus streams.
 
 Fonte das listas: https://github.com/iptv-org/iptv/tree/gh-pages — snapshot e611e0e303c8ded180d3f7027229cf4443c3fe1b. Licença do diretório original: CC0 conforme o repositório. A lista de caminhos de catálogo não contém mídia.
+
+## 1.2.0
+Em tela cheia use ↓ ou Menu para alternar Preencher, Original, Zoom + e Esticar. A escolha é local por canal. Preencher recorta bordas, Zoom + amplia também barras embutidas e Esticar altera proporções. O último canal com imagem volta selecionado ao reabrir a lista. Listas > Extras inclui Free-TV/IPTV e os arquivos streams/br e streams/pt do IPTV-ORG. Pode haver sobreposição. Teste automatizado com vídeo 4:3 sintético de 45 segundos em servidor local temporário.

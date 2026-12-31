@@ -58,6 +58,10 @@ jobs:
       contents: read
     timeout-minutes: 12
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
       - uses: actions/download-artifact@v4
         with:
           name: A-Cabo-APK
@@ -66,14 +70,4 @@ jobs:
         with:
           api-level: 28
           arch: x86_64
-          script: |
-            adb install A-Cabo.apk
-            adb shell am start -n com.acabo.tv/.MainActivity
-            sleep 15
-            adb logcat -b crash -d
-            adb logcat -d -t 100 | tail -50
-            adb shell pidof com.acabo.tv
-            adb shell input keyevent 23
-            sleep 12
-            adb shell dumpsys activity activities | grep 'mResumedActivity.*com.acabo.tv'
-            adb logcat -b crash -d
+          script: bash A-Cabo/tests/playback.sh

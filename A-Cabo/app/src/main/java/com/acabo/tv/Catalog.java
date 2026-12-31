@@ -10,6 +10,12 @@ import java.util.*;
 
 final class Catalog {
     static final String ROOT="https://iptv-org.github.io/iptv/";
+    static final Map<String,String> EXTRA=new LinkedHashMap<>();
+    static {
+        EXTRA.put("Extras/mundo.m3u","https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8");
+        for(String code:new String[]{"br","pt"})EXTRA.put("Extras/"+code+".m3u","https://raw.githubusercontent.com/iptv-org/iptv/master/streams/"+code+".m3u");
+    }
+    static String source(String path){return EXTRA.containsKey(path)?EXTRA.get(path):ROOT+path;}
     static final String TREE="https://api.github.com/repos/iptv-org/iptv/git/trees/gh-pages?recursive=1";
     static final long TTL=8*60*60*1000L, MAX_BYTES=12*1024*1024, CACHE_LIMIT=96*1024*1024;
     private final Context ctx;
@@ -52,7 +58,7 @@ final class Catalog {
             if(!force&&f.exists()&&System.currentTimeMillis()-updated(path)<TTL)return new Result(parseFile(f,path),false);
             HttpURLConnection connection=null;
             try {
-                connection=connect(ROOT+path);String etag=prefs.getString("etag:"+path,"");
+                connection=connect(source(path));String etag=prefs.getString("etag:"+path,"");
                 if(f.exists()&&!etag.isEmpty())connection.setRequestProperty("If-None-Match",etag);
                 int code=connection.getResponseCode();
                 if(code==304&&f.exists()){prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).apply();f.setLastModified(System.currentTimeMillis());return new Result(parseFile(f,path),false);}
@@ -60,7 +66,7 @@ final class Catalog {
                 byte[] bytes=read(connection.getInputStream(),MAX_BYTES);
                 String txt=new String(bytes,StandardCharsets.UTF_8);
                 if(!txt.replace("\uFEFF","").trim().startsWith("#EXTM3U"))throw new IOException("Resposta não é M3U");
-                List<M3u.Channel> cs=M3u.parse(new StringReader(txt),ROOT+path);
+                List<M3u.Channel> cs=M3u.parse(new StringReader(txt),source(path));
                 if(cs.isEmpty()&&f.exists())throw new IOException("Lista remota vazia");
                 writeAtomic(f,bytes);String newTag=connection.getHeaderField("ETag");
                 prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).putString("etag:"+path,newTag==null?"":newTag).apply();evict(f);
@@ -70,7 +76,7 @@ final class Catalog {
         }
     }
     private static List<M3u.Channel> parseFile(File f,String path)throws IOException{
-        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){return M3u.parse(r,ROOT+path);}
+        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){return M3u.parse(r,source(path));}
     }
     List<String> paths(boolean refresh)throws IOException{
         File f=new File(cache,"catalog.txt");
@@ -87,6 +93,6 @@ final class Catalog {
     List<String> localPaths() throws IOException {
         File f=new File(cache,"catalog.txt");
         InputStream in=f.exists()?new FileInputStream(f):ctx.getAssets().open("catalog.txt");
-        try(BufferedReader br=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){List<String> p=new ArrayList<>();String l;while((l=br.readLine())!=null)if(validPath(l))p.add(l);return p;}
+        try(BufferedReader br=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){List<String> p=new ArrayList<>(EXTRA.keySet());String l;while((l=br.readLine())!=null)if(validPath(l)&&!EXTRA.containsKey(l))p.add(l);return p;}
     }
 }
