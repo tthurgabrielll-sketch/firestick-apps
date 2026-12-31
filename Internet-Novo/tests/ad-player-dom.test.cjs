@@ -86,6 +86,6 @@ try{
  if(r.error||r.status!==0)throw new Error(String(r.error||r.stderr));
  const result=r.stdout.match(/<div id="results">([^<]*)<\/div>/);
  console.log(result?result[1]:'fixture did not emit results');
- assert.ok(result&&result[1].includes('FIXTURE_21_OF_21'),'all DOM checks must pass');
- console.log('21 actual Chromium DOM checks passed');
+ assert.ok(result&&result[1].includes('FIXTURE_22_OF_22'),'all DOM checks must pass');
+ console.log('22 actual Chromium DOM checks passed');
 }finally{fs.rmSync(root,{recursive:true,force:true});}
