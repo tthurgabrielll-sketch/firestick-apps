@@ -1,47 +1,43 @@
-name: Central - ativar A Cabo e SeeYou
+name: Central 2 - conferir e registrar instaladores
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/central-ativar.yml']
-  workflow_dispatch:
 permissions:
-  actions: read
   contents: write
 jobs:
-  ativar:
-    if: github.ref == 'refs/heads/main'
-    environment: central-firetv
+  registrar:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - branch: a-cabo
-            build: '52988362369'
-          - branch: seeyou-web-tv-v1
-            build: '52988123070'
-    concurrency:
-      group: central-${{ matrix.branch }}
-      cancel-in-progress: false
-    env:
-      BRANCH: ${{ matrix.branch }}
-      BUILD: ${{ matrix.build }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Conferir origem, pacote e versão
+      - name: Validar todos antes de registrar a migração
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash central-tv/assinar.sh preparar
-      - name: Usar somente a assinatura original
-        if: env.READY == 'yes'
-        env:
-          RECOVERY: ${{ secrets.CENTRAL_RECOVERY_PEM }}
-        run: bash central-tv/assinar.sh assinar
-      - name: Publicar somente após verificação
-        if: env.READY == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash central-tv/assinar.sh publicar
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          gh release download central-tv-2-final -p '*.apk'
+          gh auth setup-git
+          check(){
+            echo "$4  $1.apk" | sha256sum -c -
+            apksigner verify --print-certs "$1.apk" > cert
+            test "$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' cert)" = '1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd'
+            aapt2 dump badging "$1.apk" > info
+            grep -Fq "package: name='$2' versionCode='$3'" info
+            git clone -q --depth=1 --single-branch -b "$5" "https://github.com/$GITHUB_REPOSITORY.git" "$5"
+            test "$(git -C "$5" rev-parse HEAD)" = "$6"
+            if [[ "$5" == a-cabo ]]; then
+              cp "$1.apk" "$5/apk/A-Cabo.apk"
+              jq -n --argjson code "$3" --arg sha256 "$4" '{code:$code,sha256:$sha256}' > "$5/apk/version.json"
+            else
+              jq -n --argjson code "$3" --arg sha256 "$4" --arg asset "central-tv-2-final/$1.apk" '{code:$code,asset:$asset,sha256:$sha256}' > "$5/tv-update.json"
+            fi
+            git -C "$5" -c user.name=github-actions -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qam "Central 2 • $1 $3 com assinatura verificada"
+          }
+          check A-Cabo com.acabo.tv 9 6b4af39ce3fd33696fae354a3ec2ef55ed8e51100152347c34522b3df474e05c a-cabo 1076320fefbecd9ab17a48ed16f3523ba772f0a7
+          check SeeYou br.com.seeyou.webtv 7 57b38a609b35a2c1b685528da66df994533512f5e8aa6fc1ffd8192d847cade8 seeyou-web-tv-v1 c8927fd0608162f19c9c217db58afff689e05ed3
+          check YouTube org.smarttube.stable 2505 26cd8625832ba4ef44c48f606fe790ed7e29038b16adb8917ccef9f0673c9523 youtube-central-tv 72510f47f0932082f5eef5e3c81905f9b5d04285
+          for branch in a-cabo seeyou-web-tv-v1 youtube-central-tv; do
+            git -C "$branch" push origin "HEAD:refs/heads/$branch"
+          done

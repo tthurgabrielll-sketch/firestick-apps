@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
-PIN=bc6eba6a7f585c618a314fe0f47573bbf64d1f70b9a1aac2bc83b1c856af57ba
+PIN=1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd
 [[ "$BUILD" =~ ^[0-9]+$ ]]
 case "$BRANCH" in
   a-cabo) pkg=com.acabo.tv; app=A-Cabo; workflow=a-cabo; key=cabo; manifest=apk/version.json ;;
@@ -50,8 +50,8 @@ preparar)
   old=$(jq -er '.code | numbers' old.json)
   if (( code <= old )); then echo "Sem versão superior a $old"; exit 0; fi
   echo "$code" > code
-  raw central-backup.cms 04972e1074ab0d3361336c32a4313284f9c85c3d > backup.cms
-  test "$(git hash-object backup.cms)" = eed2c2dd2fd3656e912a09499ab1ad1166502298
+  raw nova.cms a1adf5814448abee9c30b3c1d85493afeb717b92 > backup.cms
+  test "$(git hash-object backup.cms)" = 5d3a9474fd857bb766c89c25fc7ca6be4a2eb7cc
   echo READY=yes >> "$GITHUB_ENV"
   ;;
 assinar)

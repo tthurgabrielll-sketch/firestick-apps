@@ -26,28 +26,14 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
-      actions: read
       contents: read
-    strategy:
-      matrix:
-        include:
-          - branch: a-cabo
-            build: '52988362369'
-          - branch: seeyou-web-tv-v1
-            build: '52988123070'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Conferir compilação sem usar segredos
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ matrix.branch }}
-          BUILD: ${{ matrix.build }}
-        run: |
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
-          original=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" --jq .head_sha)
-          if [[ "$current" == "$original" ]]; then bash central-tv/assinar.sh preparar; fi
+      - run: |
+          bash -n central-tv/assinar.sh
+          grep -Fx 'PIN=1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd' central-tv/assinar.sh
   central:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04

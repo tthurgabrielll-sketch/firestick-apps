@@ -1,9 +1,13 @@
-# Atualizações da Central Fire TV
+# Central Fire TV 2
 
-A Cabo, SeeYou e YouTube universal usam o mesmo certificado da release central-tv-1. Nunca gere uma nova chave para atualizar estes apps. Impressão SHA-256 do certificado original `bc6eba6a7f585c618a314fe0f47573bbf64d1f70b9a1aac2bc83b1c856af57ba`.
+A assinatura permanente de A Cabo, SeeYou e YouTube universal é a da release [central-tv-2-final](https://github.com/tthurgabrielll-sketch/firestick-apps/releases/tag/central-tv-2-final). A migração da primeira Central exige salvar dados locais e reinstalar cada app uma vez. Preserve esta identidade nas próximas atualizações.
 
-No GitHub, em Settings → Environments, configure central-firetv com acesso de implantação limitado à branch main. Cadastre como segredo CENTRAL_RECOVERY_PEM a chave privada PEM correspondente a central-public.crt da branch central-apks-20261231. O arquivo central-backup.cms contém a cópia criptografada do certificado de assinatura e de sua chave. Nunca coloque material privado no código, em conversas ou nos logs. Proteja main e revise mudanças no fluxo e no script.
+SHA-256 do certificado `1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd`. Nunca gere outra chave nem modifique esse valor para contornar falhas. A cópia criptografada é nova.cms do commit `a1adf5814448abee9c30b3c1d85493afeb717b92`. Não publique o arquivo privado de recuperação, nem o envie por chat.
 
-Para publicar compilações anteriores à automação, abra Actions → Central - assinar e publicar → Run workflow em main. Selecione a branch do aplicativo e informe o ID da execução bem-sucedida, por exemplo a-cabo 52988362369 ou seeyou-web-tv-v1 52988123070, enquanto forem as versões atuais. Para novas versões aumente versionCode e envie as mudanças à branch do app. O fluxo central aguarda a compilação bem-sucedida por push e confere a origem e a versão. O YouTube usa o APK universal em youtube-central-tv. A publicação depende de permissão de escrita do GITHUB_TOKEN.
+## Ativação pelo proprietário
 
-Se a assinatura falhar, preserve a instalação anterior. Verifique o segredo e a execução no Actions. Não altere a impressão digital para contornar falhas.
+Em Settings → Environments → central-firetv limite os deployments à branch main. Em Environment secrets, defina CENTRAL_RECOVERY_PEM com o conteúdo integral de recuperacao.pem do backup privado da Central 2. Proteja main e revise mudanças nos fluxos. Não use segredos em builds de terceiros.
+
+## Próximas atualizações
+
+Aumente versionCode e envie mudanças ao projeto correspondente. A Cabo usa a-cabo (base 9), SeeYou usa seeyou-web-tv-v1 (base 7), YouTube usa youtube-central-tv (base 2505). O fluxo central-sign.yml executa em main após um build bem-sucedido por push. A assinatura é conferida antes da publicação. Não repita a migração central-ativar.yml. Para repetir uma assinatura, use Actions → Central - assinar e publicar → Run workflow em main com a branch e o ID da execução original, se o commit ainda for o atual.
