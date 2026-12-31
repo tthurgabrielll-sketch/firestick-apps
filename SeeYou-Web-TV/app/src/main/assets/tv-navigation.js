@@ -5,6 +5,29 @@
   window.__webTvRemote=true;
   const SELECT='button,a[href],input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]:not([tabindex="-1"]),video[controls],iframe';
   const css='.webtv-focused{outline:3px solid #7df4ff!important;outline-offset:3px!important;scroll-margin-top:85px;scroll-margin-bottom:20px}html{scroll-behavior:auto!important}';
+  // Measured from the live site's TV/desktop layout. Leave the top navigation and hero
+  // heading alone; increase only small labels, secondary metadata and section titles.
+  const readability=`
+    h2.text-base{font-size:18px!important;line-height:1.25!important}
+    p[class~="text-[15px]"]{font-size:17px!important;line-height:1.35!important}
+    button .line-clamp-2[class~="text-[10px]"]{font-size:12px!important;line-height:1.2!important}
+    button .text-sm.font-semibold,button .text-sm.font-medium{font-size:16px!important;line-height:1.25!important}
+    button .block.text-xs,button .text-xs.truncate,button .text-xs.text-zinc-400{font-size:14px!important;line-height:1.25!important}
+    body h3.text-sm,body h3.text-xs{font-size:16px!important;line-height:1.25!important}
+    /* The page hides carousel scrollbars. Restore a real proportional thumb, including
+       the document scrollbar; no extra controls, polling, or added bottom navigation. */
+    html,body,body .scrollbar-hide,body .overflow-x-auto,body .overflow-y-auto,body .rail{
+      scrollbar-width:thin!important;scrollbar-color:rgba(70,165,240,.70) rgba(70,165,240,.10)!important}
+    html::-webkit-scrollbar,body::-webkit-scrollbar,body .scrollbar-hide::-webkit-scrollbar,
+    body .overflow-x-auto::-webkit-scrollbar,body .overflow-y-auto::-webkit-scrollbar,body .rail::-webkit-scrollbar{
+      display:block!important;width:7px!important;height:6px!important}
+    html::-webkit-scrollbar-thumb,body::-webkit-scrollbar-thumb,body .scrollbar-hide::-webkit-scrollbar-thumb,
+    body .overflow-x-auto::-webkit-scrollbar-thumb,body .overflow-y-auto::-webkit-scrollbar-thumb,body .rail::-webkit-scrollbar-thumb{
+      background:rgba(70,165,240,.70)!important;border-radius:8px!important}
+    html::-webkit-scrollbar-track,body::-webkit-scrollbar-track,body .scrollbar-hide::-webkit-scrollbar-track,
+    body .overflow-x-auto::-webkit-scrollbar-track,body .overflow-y-auto::-webkit-scrollbar-track,body .rail::-webkit-scrollbar-track{
+      background:rgba(70,165,240,.10)!important}
+  `;
   let focused=null, cache=null, lastMove=0, observer=null, initial=false, consumedEnter=false;
   const doc=()=>document.documentElement;
   function viewport(){
@@ -20,7 +43,7 @@
     if(!doc())return;
     viewport();
     if(!document.getElementById('__webtv_style')){
-      const style=document.createElement('style');style.id='__webtv_style';style.textContent=css;(document.head||doc()).appendChild(style);
+      const style=document.createElement('style');style.id='__webtv_style';style.textContent=css+(window.top===window?readability:'');(document.head||doc()).appendChild(style);
     }
     if(observer)return;
     observer=new MutationObserver(records=>{

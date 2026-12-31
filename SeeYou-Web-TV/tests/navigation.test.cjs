@@ -6,7 +6,7 @@ fs.writeFileSync(fixture,`<!doctype html><html><head><meta charset=utf-8><style>
 body{margin:0;background:#172134;color:white;font:20px sans-serif}header{position:sticky;top:0;background:#132035;z-index:3;padding:10px}nav{display:flex;gap:14px}button{border:0;background:#2b5279;color:white;padding:12px;font-size:18px}main{padding:20px}section{margin-bottom:26px}h2{margin:12px 0}.rail{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;width:100%;padding:6px}.card{flex:0 0 220px;height:110px}.lower .card{height:110px}#ad{background:orange}#dialog{position:fixed;inset:80px 100px;background:#202b3b;z-index:6;padding:30px}#dialog[hidden]{display:none}
 </style><script>${read('tv-navigation.js')}</script><script>${read('ad-cosmetic.js')}</script></head>
 <body><header><nav><button id="home">Início</button><button id="series">Séries</button><button id="movies">Filmes</button><button id="search">Buscar</button></nav></header>
-<main><section><h2>Catálogo de teste</h2><div id="row" class="rail">${Array.from({length:14},(_,i)=>'<button class="card" id="card'+i+'">Cartão '+i+'</button>').join('')}</div></section>
+<main><section><h2 class="text-base" style="font-size:16px">Catálogo de teste</h2><div id="row" class="rail">${Array.from({length:14},(_,i)=>'<button class="card" id="card'+i+'">Cartão '+i+'</button>').join('')}</div></section>
 <section class="lower"><h2>Próxima fileira</h2><div class="rail" id="second">${Array.from({length:8},(_,i)=>'<button class="card" id="lower'+i+'">Item '+i+'</button>').join('')}</div></section>
 <section><h2>Pesquisar conteúdo</h2><input id="query" type="text"><button id="done">Confirmar</button></section>
 <div id="ad" class="adsbygoogle">Anúncio de teste</div><div id="normal">Conteúdo normal</div></main>
@@ -49,6 +49,13 @@ async function run(){
  assert.equal(await evaluate('getComputedStyle(document.getElementById("ad")).display'),'none');passed++;
  assert.notEqual(await evaluate('getComputedStyle(document.getElementById("normal")).display'),'none');passed++;
  assert.equal(await evaluate('window.__webtvMediaPlaying()'),false);passed++;
+ assert.equal(await evaluate('getComputedStyle(document.querySelector("header button")).fontSize'),'18px','menu typography unchanged');passed++;
+ assert.equal(await evaluate('getComputedStyle(document.querySelector("h2.text-base")).fontSize'),'18px','section titles mildly increased');passed++;
+ assert.equal(await evaluate('getComputedStyle(document.getElementById("row")).scrollbarWidth'),'thin','visible carousel thumb');passed++;
+ assert.match(await evaluate('getComputedStyle(document.getElementById("row")).scrollbarColor'),/70, 165, 240/,'blue proportional thumb');passed++;
+ await evaluate(`document.getElementById('normal').innerHTML='<button><span id="meta" class="block text-xs truncate" style="font-size:12px">Metadata</span><span id="label" class="line-clamp-2 text-[10px]" style="font-size:10px">Label</span></button>'`);
+ assert.equal(await evaluate('getComputedStyle(document.getElementById("meta")).fontSize'),'14px');passed++;
+ assert.equal(await evaluate('getComputedStyle(document.getElementById("label")).fontSize'),'12px');passed++;
  console.log('PASS '+passed+' real Chromium keyboard, scroll, modal, ad and idle checks');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{if(chrome)chrome.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});});

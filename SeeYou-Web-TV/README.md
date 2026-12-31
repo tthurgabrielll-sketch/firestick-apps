@@ -16,3 +16,6 @@ Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/
 `java -cp /tmp/t br.com.seeyou.webtv.WebPolicyTest`
 `CHROMIUM_PATH=/usr/bin/chromium node tests/navigation.test.cjs`
 Os testes Chromium usam um catálogo próprio local, teclado real, rolagem, foco, modal e anúncio identificado. Não reproduzem conteúdo de terceiros. Teste no Fire Stick físico e reprodução real do site dependem da instalação do usuário.
+
+### 1.0.1
+Aumentos localizados: títulos de seção de 16 para 18 px, subtítulos e metadados do catálogo de 12 para 14 px, miniaturas de 10 para 12 px. Menu superior e título principal mantidos. Barra de rolagem azul semitransparente no documento e carrosséis. Sem zoom global nem nova barra de navegação.
