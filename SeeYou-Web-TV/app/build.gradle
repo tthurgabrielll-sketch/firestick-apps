@@ -1,13 +1,15 @@
 plugins { id 'com.android.application' }
+def liveOnly = project.findProperty('seeYouLive') == 'true'
 android {
     namespace 'br.com.seeyou.webtv'
     compileSdk 35
     defaultConfig {
-        applicationId 'br.com.seeyou.webtv'
+        applicationId = liveOnly ? 'br.com.seeyou.aovivo' : 'br.com.seeyou.webtv'
         minSdk 22
         targetSdk 34
-        versionCode 12
-        versionName '1.6.1'
+        versionCode = liveOnly ? 1 : 13
+        versionName = liveOnly ? '1.0.0' : '1.7.0'
+        manifestPlaceholders = [appLabel: liveOnly ? 'SeeYou Ao Vivo' : 'SeeYou', appIcon: liveOnly ? '@mipmap/ic_seeyou_live' : '@mipmap/ic_seeyou', appBanner: liveOnly ? '@drawable/seeyou_live_banner' : '@drawable/seeyou_banner']
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

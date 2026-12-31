@@ -1,7 +1,7 @@
 name: SeeYou Web TV — build
 on:
   push:
-    branches: [seeyou-web-tv-v1]
+    branches: [seeyou-web-tv-v1, seeyou-ao-vivo]
     paths: ['SeeYou-Web-TV/**', '.github/workflows/seeyou-web-tv.yml']
   workflow_dispatch:
 permissions:
@@ -42,6 +42,16 @@ jobs:
               exit "$rc"
             fi
           fi
+      - name: Direct playback, live-only and launcher regression
+        working-directory: SeeYou-Web-TV
+        run: |
+          set -euo pipefail
+          python3 tests/check_icons.py
+          python3 -m venv /tmp/seeyou-regression-venv
+          /tmp/seeyou-regression-venv/bin/pip install --disable-pip-version-check playwright==1.52.0
+          export PATH="/tmp/seeyou-regression-venv/bin:$PATH"
+          export CHROMIUM_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          bash tests/regression/run.sh
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '11076708'
@@ -52,7 +62,12 @@ jobs:
           gradle-version: '8.9'
       - name: Build Android release
         working-directory: SeeYou-Web-TV
-        run: gradle --no-daemon :app:assembleRelease
+        run: |
+          if [[ "$GITHUB_REF_NAME" == seeyou-ao-vivo ]]; then
+            gradle --no-daemon -PseeYouLive=true :app:assembleRelease
+          else
+            gradle --no-daemon :app:assembleRelease
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: seeyou-unsigned
@@ -70,4 +85,5 @@ jobs:
           git add -f aligned.apk
           git commit -m "Preparar seeyou para assinatura local"
           gh auth setup-git
-          git push origin HEAD:refs/heads/build-seeyou-$GITHUB_RUN_ID
+          if [[ "$GITHUB_REF_NAME" == seeyou-ao-vivo ]]; then key=seeyou-live; else key=seeyou; fi
+          git push origin "HEAD:refs/heads/build-$key-$GITHUB_RUN_ID"

@@ -2,7 +2,8 @@
 
 | Aplicativo | Onde abrir | Branch do repositório público |
 |---|---|---|
-| SeeYou Web TV | Menu → Atualizações | seeyou-web-tv-v1 |
+| SeeYou | Menu → Atualizações | seeyou-web-tv-v1 |
+| SeeYou Ao Vivo | Menu → Atualizações | seeyou-ao-vivo |
 | A Cabo | Central → Atualizar agora | a-cabo |
 | YouTube (SmartTube) | Configurações → Atualizar | youtube-central-tv |
 

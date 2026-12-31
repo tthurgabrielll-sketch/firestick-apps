@@ -11,6 +11,7 @@ import sys
 APPS = {
     'a-cabo': ('com.acabo.tv', 'A-Cabo'),
     'seeyou-web-tv-v1': ('br.com.seeyou.webtv', 'SeeYou-Web-TV'),
+    'seeyou-ao-vivo': ('br.com.seeyou.aovivo', 'SeeYou-Ao-Vivo'),
     'youtube-central-tv': ('org.smarttube.stable', 'YouTube'),
 }
 
