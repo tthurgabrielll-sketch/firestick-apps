@@ -197,8 +197,11 @@ public final class MainActivity extends Activity {
     }
     private View pointer;
     private int px,py;
+    private boolean pointerScrollBusy=false;
+    private long pointerScrollAt=0;
     private void stopPointer(){
         if(pointer!=null){root.removeView(pointer);pointer=null;}
+        pointerScrollBusy=false;pointerScrollAt=0;
     }
     private void togglePointer(){
         if(pointer!=null){stopPointer();return;}
@@ -242,8 +245,14 @@ public final class MainActivity extends Activity {
             int rep=e.getRepeatCount();int step=Math.min(Math.max(16,root.getWidth()/22),Math.max(12,root.getWidth()/85)+rep*3);
             boolean edge=(up&&py<=step+2)||(down&&py>=root.getHeight()-step-3);
             movePointer(left?-step:right?step:0,up?-step:down?step:0);
-            if(edge&&rep>0&&custom==null&&web!=null){double x=px/(double)Math.max(1,root.getWidth()),y=py/(double)Math.max(1,root.getHeight());
-                web.evaluateJavascript("window.__webtvPointerScroll&&window.__webtvPointerScroll("+x+","+y+","+(down?1:-1)+")",null);}
+            // Let the web layer scroll the actual panel under the pointer, not only the screen edge.
+            long now=SystemClock.uptimeMillis();
+            if((up||down)&&rep>0&&custom==null&&web!=null&&!pointerScrollBusy&&now-pointerScrollAt>=65){
+                double x=px/(double)Math.max(1,root.getWidth()),y=py/(double)Math.max(1,root.getHeight());
+                // Limit bridge traffic and accelerate long holds. No backlog of scroll events.
+                pointerScrollBusy=true;pointerScrollAt=now;int speed=rep>18?3:rep>7?2:1;
+                web.evaluateJavascript("window.__webtvPointerScroll&&window.__webtvPointerScroll("+x+","+y+","+(down?1:-1)+","+edge+","+speed+")",ignored->pointerScrollBusy=false);
+            }
 
         }
         return true;

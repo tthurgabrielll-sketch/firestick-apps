@@ -1,4 +1,6 @@
-# SeeYou Web TV 1.6.0 (independente)
+# SeeYou Web TV 1.6.1 (independente)
+
+Revisão 12: sessão de reprodução contínua (novos episódios e players recriados), reconhecimento de controles de episódios, saída manual respeitada até a troca de mídia, rolagem por pressão mantida independente da taxa de repetição do controle, índice local de canais e rolagem do painel pelo ponteiro. 19 novos cenários de regressão.
 
 Revisão 11: recuperação do foco e seleção lógica, aceleração de rolagem ao segurar a seta, navegação entre grade e player, seleção explícita de filme/episódio/canal, distinção de prévias, tela cheia automática, recuperação de erro e melhorias no ponteiro. Sem nova barra permanente. Validação física do Fire TV e catálogo remoto pendente.
 
@@ -14,7 +16,7 @@ Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/
 - Nenhuma dependência nativa específica de arquitetura; APK para Fire OS baseado em Android (não Vega OS). API 22+.
 - Assine apenas com o certificado da Central Fire TV 2.
 - O catálogo abre os detalhes. Ações explícitas Assistir, reproduzir, escolher um episódio ou confirmar um canal preparam a tela cheia automática; prévias identificadas não são selecionadas. O botão Episódios continua disponível para navegar. Pressione Menu por 650 ms ou use Menu → Tela cheia para alternar manualmente. Menu → Ponteiro permite mover com as setas e clicar com OK, inclusive em players externos. Voltar desliga o ponteiro.
-- Em Ao vivo, use cima e baixo para percorrer uma coluna, esquerda para categorias e direita para retornar ao canal. OK confirma a escolha; Voltar sai da tela cheia e recupera a seleção quando ainda disponível. Segurar a seta acelera a navegação. O aviso Canais em Manutenção é dispensado pelo botão Entendi. A disponibilidade dos canais depende do fornecedor.
+- Em Ao vivo, use cima e baixo para percorrer uma coluna, esquerda para categorias e direita para retornar ao canal. OK confirma a escolha; Voltar sai da tela cheia e recupera a seleção quando ainda disponível. Segurar a seta inicia rolagem contínua acelerada, soltá-la para imediatamente. Toque simples avança um canal. O ponteiro também rola quando mantido perto da borda da coluna. O aviso Canais em Manutenção é dispensado pelo botão Entendi. A disponibilidade dos canais depende do fornecedor.
 
 ## Testes
 `javac -d /tmp/t app/src/main/java/br/com/seeyou/webtv/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,WebPolicy,StoragePolicy}.java tests/WebPolicyTest.java`
@@ -26,4 +28,4 @@ Os testes Chromium usam um catálogo próprio local, teclado real, rolagem, foco
 Aumentos localizados: títulos de seção de 16 para 18 px, subtítulos e metadados do catálogo de 12 para 14 px, miniaturas de 10 para 12 px. Menu superior e título principal mantidos. Barra de rolagem azul semitransparente no documento e carrosséis. Sem zoom global nem nova barra de navegação.
 
 ### Regressão complementar — versão 11
-Com Python + Playwright, Chromium e FFmpeg instalados, execute `CHROMIUM_PATH=/caminho/para/chromium bash tests/regression/run.sh`. São 33 cenários adicionais, com vídeos de cor gerados localmente de 3 s e 20 s, catálogo sintético e rede externa abortada. O conjunto anterior cobre 50 verificações. O desempenho real depende do Fire OS, rede, servidor e WebView. O atualizador exige a mesma chave da versão distribuída; nenhuma atualização é promovida antes de verificar assinatura.
+Com Python + Playwright, Chromium e FFmpeg instalados, execute `CHROMIUM_PATH=/caminho/para/chromium bash tests/regression/run.sh`. São 52 cenários adicionais (33 da revisão 11 e 19 da revisão 12), com vídeos de cor gerados localmente de 3 s e 20 s, catálogo sintético e rede externa abortada. O conjunto anterior cobre 50 verificações. O desempenho real depende do Fire OS, rede, servidor e WebView. O atualizador exige a mesma chave da versão distribuída; nenhuma atualização é promovida antes de verificar assinatura.
