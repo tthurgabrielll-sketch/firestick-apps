@@ -1,4 +1,4 @@
-name: Build Internet, Radio and TV
+name: Build Radio and TV
 on:
   push:
     branches: [main]
@@ -26,18 +26,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/checkout@v4
-        with:
-          repository: StevenBlack/hosts
-          ref: 0097ddebeced34b7fbd7bebf014116606ad800b8
-          path: filter-source
-          persist-credentials: false
-          sparse-checkout: |
-            hosts
-            license.txt
-          sparse-checkout-cone-mode: false
-      - name: Bundle pinned privacy and adware domains
-        run: python3 Radio-Internet/tools/import-hosts.py filter-source Radio-Internet/internet/assets
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -80,24 +68,19 @@ jobs:
           else
             echo "compile=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Tests (voice, protection and navigation)
+      - name: Tests (voice and navigation)
         run: |
           mkdir -p /tmp/firetv-check
-          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
+          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java
           java -cp /tmp/firetv-check com.firetv.common.VoiceCommandCheck
-          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
-          node Radio-Internet/tests/web-media-check.js
-          node --check Radio-Internet/internet/assets/firetv-media.js
           node TV-SeeYou/tests/navigation-mock.js
           node --check TV-SeeYou/tv/assets/navigation.js
-          node --check Radio-Internet/internet/assets/youtube-shields.js
-          node --check Radio-Internet/internet/assets/page-shields.js
       - name: Audit radio station availability (headers, not audio)
         if: steps.radio.outputs.compile == 'true'
         working-directory: Radio-Internet
         continue-on-error: true
         run: python3 tools/audit_radio.py
-      - name: Sign and compile Internet (and Radio only if requested or changed)
+      - name: Sign and compile Radio (if requested or changed)
         working-directory: Radio-Internet
         env:
           FIRETV_KEYSTORE: ${{ runner.temp }}/firetv-signing.jks
@@ -111,9 +94,7 @@ jobs:
             printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
           fi
           if [[ "${{ steps.radio.outputs.compile }}" == "true" ]]; then
-            FIRETV_APP="radio internet" bash tools/build.sh
-          else
-            FIRETV_APP=internet bash tools/build.sh
+            FIRETV_APP=radio bash tools/build.sh
           fi
       - name: Compile and sign SeeYou TV
         if: steps.seeyou.outputs.compile == 'true'
@@ -127,26 +108,29 @@ jobs:
           gradle --no-daemon :tv:assembleRelease
           bash tools/sign.sh tv/build/outputs/apk/release/tv-release-unsigned.apk dist/TV-0.5.0.apk
       - name: Collect signed APKs
+        if: steps.radio.outputs.compile == 'true' || steps.seeyou.outputs.compile == 'true'
         run: |
           mkdir -p dist
-          cp Radio-Internet/dist/*.apk dist/
+          if [ -d Radio-Internet/dist ]; then cp Radio-Internet/dist/*.apk dist/; fi
           if [ -d TV-SeeYou/dist ]; then cp TV-SeeYou/dist/*.apk dist/; fi
           if [ -f Radio-Internet/dist/radio-audit.json ]; then cp Radio-Internet/dist/radio-audit.json dist/; fi
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist
       - uses: actions/upload-artifact@v4
+        if: steps.radio.outputs.compile == 'true' || steps.seeyou.outputs.compile == 'true'
         with:
           name: firetv-native-apks
           path: dist/
           if-no-files-found: error
       - name: Publish verified APKs
+        if: steps.radio.outputs.compile == 'true' || steps.seeyou.outputs.compile == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view firetv-apps-v0.8.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create firetv-apps-v0.8.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.8.0 e SeeYou TV 0.5.0" --prerelease --notes "APKs compilados e assinados. Proteção de anúncios/popups/redirecionamentos e navegação SeeYou por controle com foco seguro e recuperação. Rádio e Central não alterados. Teste físico e reprodução real pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
+            gh release create firetv-apps-v0.8.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Rádio e SeeYou TV 0.5.0" --prerelease --notes "APKs compilados e assinados. Proteção de anúncios/popups/redirecionamentos e navegação SeeYou por controle com foco seguro e recuperação. Rádio e Central não alterados. Teste físico e reprodução real pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
           fi
 
 
