@@ -20,7 +20,7 @@ public class Home extends Activity {
   View pointer, full;
   WebChromeClient.CustomViewCallback callback;
   ProgressBar progress;
-  int width, height, chosen, attempt;
+  int width, height, chosen, openedFrom, attempt;
   float x, y;
   long lastMove, epoch;
   String[] sites;
@@ -165,10 +165,15 @@ public class Home extends Activity {
               f ? shape(0xff1254a7, 0xff8ccaff, 14) : shape(0xff142236, 0xff223650, 14));
           if (f) chosen = i;
         });
-    v.setOnClickListener(a -> open(sites[i % 9]));
+    v.setOnClickListener(
+        a -> {
+          openedFrom = i;
+          open(sites[i % 9]);
+        });
   }
 
   void open(String host) {
+    if (web != null || isFinishing()) return;
     current = host;
     home.setVisibility(8);
     attempt = 0;
@@ -179,13 +184,14 @@ public class Home extends Activity {
       w = new WebView(this);
     } catch (RuntimeException unavailable) {
       home.setVisibility(0);
-      home.findViewWithTag(chosen).requestFocus();
+      home.findViewWithTag(openedFrom).requestFocus();
       toast("WebView indisponível. Atualize o Fire OS.");
       return;
     }
     web = w;
     root.addView(w);
     w.setBackgroundColor(Color.BLACK);
+    w.setKeepScreenOn(false);
     w.requestFocus();
     WebSettings s = w.getSettings();
     s.setJavaScriptEnabled(true);
@@ -264,7 +270,7 @@ public class Home extends Activity {
                         ? 120
                         : 100);
             view.evaluateJavascript(script, null);
-            CookieManager.getInstance().flush();
+            worker.execute(() -> CookieManager.getInstance().flush());
           }
 
           public void onReceivedError(WebView view, WebResourceRequest r, WebResourceError e) {
@@ -334,7 +340,9 @@ public class Home extends Activity {
     if (full == null) return;
     root.removeView(full);
     full = null;
-    callback.onCustomViewHidden();
+    WebChromeClient.CustomViewCallback oldCallback = callback;
+    callback = null;
+    oldCallback.onCustomViewHidden();
     web.requestFocus();
     showCursor();
   }
@@ -356,6 +364,7 @@ public class Home extends Activity {
               v -> {
                 if (w != web) return;
                 playing = "true".equals(v);
+                w.setKeepScreenOn(playing);
                 pointer.setVisibility(
                     playing && SystemClock.uptimeMillis() - lastMove > 1800 ? 8 : 0);
               });
@@ -389,12 +398,8 @@ public class Home extends Activity {
     int k = e.getKeyCode();
     boolean down = e.getAction() == 0;
     if (web == null) {
-      if (home != null && down && k == 19 && chosen < 3) {
-        home.findViewWithTag(9).requestFocus();
-        return true;
-      }
-      if (home != null && down && k == 20 && chosen == 9) {
-        home.findViewWithTag(2).requestFocus();
+      if (home != null && k >= 19 && k <= 22) {
+        if (down) home.findViewWithTag(Controls.next(chosen, k)).requestFocus();
         return true;
       }
       return super.dispatchKeyEvent(e);
@@ -459,7 +464,7 @@ public class Home extends Activity {
     root.removeView(progress);
     old.destroy();
     home.setVisibility(0);
-    home.findViewWithTag(chosen).requestFocus();
+    home.findViewWithTag(openedFrom).requestFocus();
     if (!crashed) {
       measure();
       attempt = 0;
@@ -498,8 +503,7 @@ public class Home extends Activity {
                   + " cache="
                   + bytes);
           SharedPreferences prefs = getSharedPreferences("maintenance", 0);
-          if (bytes >= 70L * 1024 * 1024
-              && System.currentTimeMillis() - prefs.getLong("last", 0) > 900000) {
+          if (Controls.cleanup(bytes, System.currentTimeMillis() - prefs.getLong("last", 0))) {
             ui.post(
                 () -> {
                   if (web != null || paused || isDestroyed() || isFinishing()) return;
@@ -519,7 +523,7 @@ public class Home extends Activity {
     ui.removeCallbacks(check);
     if (web != null) {
       web.onPause();
-      CookieManager.getInstance().flush();
+      worker.execute(() -> CookieManager.getInstance().flush());
     }
     super.onPause();
   }
