@@ -33,11 +33,12 @@ a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds")))
 subprocess.run(["adb","shell","input","tap",str((a+c)//2),str((b+d)//2)],check=True)
 PYTHON
 sleep 2
-adb shell input keyevent 20
+for i in 1 2 3 4 5; do adb shell input keyevent 20; sleep 0.6; done
 sleep 1
 adb shell input keyevent 4
 sleep 2
 adb logcat -d -s ACabo:I | grep 'Fullscreen true'
 adb logcat -d -s ACabo:I | grep 'Picture 1'
+for mode in 0 2 3; do adb logcat -d -s ACabo:I | grep "Picture $mode"; done
 adb logcat -d -s ACabo:I | grep 'Fullscreen false'
 adb shell dumpsys activity activities | grep 'mResumedActivity.*com.acabo.tv'
