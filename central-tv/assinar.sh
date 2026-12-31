@@ -9,6 +9,7 @@ case "$BRANCH" in
   seeyou-web-tv-v1) pkg=br.com.seeyou.webtv; app=SeeYou; workflow=seeyou-web-tv; key=seeyou; manifest=tv-update.json ;;
   seeyou-ao-vivo) pkg=br.com.seeyou.aovivo; app=SeeYou-Ao-Vivo; workflow=seeyou-web-tv; key=seeyou-live; manifest=tv-update.json ;;
   youtube-central-tv) pkg=org.smarttube.stable; app=YouTube; workflow=youtube; key=youtube; manifest=tv-update.json ;;
+  internet-fire-tv) pkg=com.firetv.internet; app=Internet; workflow=internet-fire-tv; key=internet; manifest=tv-update.json ;;
   *) exit 1 ;;
 esac
 mkdir -p "$RUNNER_TEMP/central"
