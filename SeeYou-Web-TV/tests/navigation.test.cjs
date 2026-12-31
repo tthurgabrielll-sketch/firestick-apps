@@ -4,7 +4,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'webtv-'));const fixture=path.joi
 const read=n=>fs.readFileSync(path.join(__dirname,'../app/src/main/assets',n),'utf8').replace(/<\/script/gi,'<\\/script');
 fs.writeFileSync(fixture,`<!doctype html><html><head><meta charset=utf-8><style>
 body{margin:0;background:#172134;color:white;font:20px sans-serif}header{position:sticky;top:0;background:#132035;z-index:3;padding:10px}nav{display:flex;gap:14px}button{border:0;background:#2b5279;color:white;padding:12px;font-size:18px}main{padding:20px}section{margin-bottom:26px}h2{margin:12px 0}.rail{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;width:100%;padding:6px}.card{flex:0 0 220px;height:110px}.lower .card{height:110px}#ad{background:orange}#dialog{position:fixed;inset:80px 100px;background:#202b3b;z-index:6;padding:30px}#dialog[hidden]{display:none}
-</style><script>${read('tv-navigation.js')}</script><script>${read('ad-cosmetic.js')}</script></head>
+</style><script>${read('tv-navigation.js').replace('test(location.pathname)',"test(window.fixtureRoute||location.pathname)")}</script><script>${read('ad-cosmetic.js')}</script></head>
 <body><header><nav><button id="home">Início</button><button id="series">Séries</button><button id="movies">Filmes</button><button id="search">Buscar</button></nav></header>
 <main><section><h2 class="text-base" style="font-size:16px">Catálogo de teste</h2><div id="row" class="rail">${Array.from({length:14},(_,i)=>'<button class="card" id="card'+i+'">Cartão '+i+'</button>').join('')}</div></section>
 <section class="lower"><h2>Próxima fileira</h2><div class="rail" id="second">${Array.from({length:8},(_,i)=>'<button class="card" id="lower'+i+'">Item '+i+'</button>').join('')}</div></section>
@@ -56,6 +56,28 @@ async function run(){
  await evaluate(`document.getElementById('normal').innerHTML='<button><span id="meta" class="block text-xs truncate" style="font-size:12px">Metadata</span><span id="label" class="line-clamp-2 text-[10px]" style="font-size:10px">Label</span></button>'`);
  assert.equal(await evaluate('getComputedStyle(document.getElementById("meta")).fontSize'),'14px');passed++;
  assert.equal(await evaluate('getComputedStyle(document.getElementById("label")).fontSize'),'12px');passed++;
+ const guide=await evaluate(`(async()=>{
+   window.fixtureRoute='/live';
+   document.body.innerHTML='<div class="overflow-y-auto" style="height:420px;overflow-y:auto">'+
+     Array.from({length:1500},(_,i)=>'<div role="button" class="group" tabindex="0" style="height:76px" id="ch'+i+'">'+i+'</div>').join('')+'</div>';
+   await new Promise(requestAnimationFrame);
+   document.getElementById('ch0').focus();
+   const key=(type,repeat=false)=>document.activeElement.dispatchEvent(new KeyboardEvent(type,{key:'ArrowDown',bubbles:true,cancelable:true,repeat}));
+   const query=document.querySelectorAll.bind(document);let scans=0;
+   document.querySelectorAll=(...args)=>{scans++;return query(...args)};
+   for(let i=0;i<30;i++)key('keydown');
+   const first=document.activeElement.id;
+   await new Promise(r=>setTimeout(r,90));
+   for(let i=0;i<60;i++)key('keydown',true);
+   await new Promise(requestAnimationFrame);
+   const held=document.activeElement.id;
+   key('keyup');
+   await new Promise(requestAnimationFrame);
+   const rect=document.activeElement.getBoundingClientRect();
+   return [first,held,document.activeElement.id,scans,rect.bottom<=421];
+ })()`);
+ assert.equal(guide[0],'ch30');assert.ok(['ch31','ch32'].includes(guide[1]));
+ assert.equal(guide[2],guide[1]);assert.ok(guide[3]<=1);assert.ok(guide[4]);passed+=5;
  console.log('PASS '+passed+' real Chromium keyboard, scroll, modal, ad and idle checks');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{if(chrome)chrome.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});});

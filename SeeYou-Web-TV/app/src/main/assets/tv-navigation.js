@@ -26,7 +26,9 @@
     html[data-tv-live] .overflow-y-auto [role=button].group .text-xs,
     html[data-tv-live] .overflow-y-auto button .tabular-nums{font-size:15px!important;line-height:1.2!important}
     html[data-tv-live] .overflow-y-auto button.text-left.text-sm{font-size:18px!important;line-height:1.25!important;transition:none!important}
-    html[data-tv-live] .overflow-y-auto [role=button].group{contain:layout style;scroll-margin:5px!important;outline-offset:-3px!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group{contain:layout style;content-visibility:auto;contain-intrinsic-size:auto 76px;scroll-margin:5px!important;outline-offset:-3px!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group:focus-within{content-visibility:visible}
+    html[data-tv-live] .overflow-y-auto .group,html[data-tv-live] .overflow-y-auto .group *{transition:none!important;backdrop-filter:none!important}
     html[data-tv-live] .overflow-y-auto [role=button].group .animate-pulse{animation:none!important}
     /* The page hides carousel scrollbars. Restore a real proportional thumb, including
        the document scrollbar; no extra controls, polling, or added bottom navigation. */
@@ -62,13 +64,14 @@
     syncLive();if(observer)return;
     observer=new MutationObserver(records=>{
       syncLive();
+      dialogNodes=null;
       // Dynamic catalog contents change the candidate set. Style animations and focus classes don't.
       if(records.some(r=>r.type==='childList'||r.attributeName==='disabled'||r.attributeName==='hidden'||r.attributeName==='aria-hidden'))cache=null;
       if(!initial&&document.body){const choice=first();if(choice){initial=true;focus(choice);}}
       if(focused&&!focused.isConnected){focused=null;}
       if(records.some(r=>r.type==='childList'&&Array.from(r.addedNodes).some(n=>n.nodeName==='META')))viewport();
     });
-    observer.observe(doc(),{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','hidden','aria-hidden']});
+    observer.observe(doc(),{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','hidden','aria-hidden','open','role','aria-modal']});
   }
   function syncLive(){
     if(window.top!==window||!doc())return;
@@ -92,9 +95,10 @@
     // Exclude clipped offscreen carousel items and cards behind modal/header overlays.
     return !!hit&&(e===hit||e.contains(hit)||hit.contains(e));
   }
+  let dialogNodes=null;
   function modal(){
-    const dialogs=Array.from(document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]'));
-    return dialogs.reverse().find(e=>rect(e)&&visible(e))||null;
+    if(!dialogNodes)dialogNodes=Array.from(document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]'));
+    return dialogNodes.slice().reverse().find(e=>rect(e)&&visible(e))||null;
   }
   function candidates(scope){
     if(scope)return Array.from(scope.querySelectorAll(SELECT)).slice(0,1800);
@@ -127,33 +131,46 @@
     return e&&e!==document.body&&e!==doc()&&valid(e)?e:focused&&valid(focused)?focused:null;
   }
   function textInput(e){return !!e&&(e.isContentEditable||e.matches('textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])'));}
-  let heldSince=0,heldDir='',lastGuide=0;
+  // On a long press keep at most one pending move, even if WebView queues key events.
+  let heldSince=0,heldDir='',lastGuide=0,pending=0;
+  const guideKind='[role=button].group,button.text-left';
+  function stopRepeat(){
+    if(pending)cancelAnimationFrame(pending);
+    pending=0;heldDir='';
+  }
   function guideStep(a,dir,repeat){
-    if(!a||!doc().hasAttribute('data-tv-live')||!a.matches('[role=button].group')||
-       !a.parentElement.classList.contains('overflow-y-auto')||modal())return false;
+    if(!a||!doc().hasAttribute('data-tv-live')||!a.matches(guideKind)||
+       !a.parentElement||!a.parentElement.classList.contains('overflow-y-auto')||modal())return false;
     const now=performance.now(),box=a.parentElement;
     if(!repeat||dir!==heldDir){heldSince=now;heldDir=dir;}
-    else if(now-lastGuide<55)return true;
-    lastGuide=now;
-    const ms=now-heldSince;
-    const count=!repeat?1:ms>1400?7:ms>700?4:2;
+    const kind=a.matches('[role=button].group')?'[role=button].group':'button.text-left';
     const prop=dir==='up'?'previousElementSibling':'nextElementSibling';
-    let target=a;
-    for(let i=0;i<count;i++){
-      const n=target[prop];
-      if(!n||!n.matches('[role=button].group')||n.getAttribute('aria-disabled')==='true')break;
-      target=n;
+    if(!a[prop]&&dir==='up'&&!repeat)return false;
+    if(repeat&&(pending||now-lastGuide<70))return true;
+    function step(){
+      pending=0;
+      if(!a.isConnected||document.activeElement!==a||modal()||a.parentElement!==box)return;
+      lastGuide=performance.now();
+      const count=repeat&&lastGuide-heldSince>900?2:1;
+      let target=a;
+      for(let n=a[prop],seen=0,moved=0;n&&seen<32&&moved<count;n=n[prop],seen++){
+        if(!n.matches(kind)||n.disabled||n.hidden||n.getAttribute('aria-disabled')==='true'||
+           n.getAttribute('aria-hidden')==='true'||!n.getClientRects().length)continue;
+        if(getComputedStyle(n).visibility==='hidden')continue;
+        target=n;moved++;
+      }
+      if(target===a)return;
+      const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
+      const bottom=Math.min(innerHeight,bounds.bottom),top=Math.max(0,bounds.top);
+      const delta=r.bottom>bottom?Math.ceil(r.bottom-bottom):r.top<top?Math.floor(r.top-top):0;
+      if(delta)box.scrollTop+=delta;
+      if(target.tabIndex<0)target.tabIndex=0;
+      target.focus({preventScroll:true});
     }
-    if(target===a)return repeat||dir==='down';
-    if(!valid(target))return false;
-    const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
-    const bottom=Math.min(innerHeight,bounds.bottom),top=Math.max(0,bounds.top);
-    if(r.bottom>bottom)box.scrollTop+=Math.ceil(r.bottom-bottom);
-    else if(r.top<top)box.scrollTop-=Math.ceil(top-r.top);
-    // One focus per jump. Avoid layout of the whole guide via scrollIntoView.
-    target.focus({preventScroll:true});
-    return document.activeElement===target;
+    if(repeat)pending=requestAnimationFrame(step);else step();
+    return true;
   }
+  addEventListener('blur',stopRepeat);
   function move(direction){
     const scope=modal();let a=active();
     if(!a||(scope&&!scope.contains(a))||!visible(a)||!rect(a)){return focus(first());}
@@ -206,12 +223,18 @@
   },true);
   document.addEventListener('keydown',ev=>{
     if(ev.defaultPrevented)return;
-    let a=active();const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[ev.key];
+    const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[ev.key];
+    if(!ev.repeat||heldDir!==direction)stopRepeat();
+    if((direction==='up'||direction==='down')&&!document.fullscreenElement&&
+       guideStep(document.activeElement,direction,ev.repeat)){
+      ev.preventDefault();ev.stopImmediatePropagation();return;
+    }
+    let a=active();
     if(direction){
       if(textInput(a)&&(direction==='left'||direction==='right'||a.matches('textarea,select')||a.getAttribute('role')==='combobox'))return;
       if(a&&a.matches('video,iframe')||document.fullscreenElement)return;
       ev.preventDefault();ev.stopImmediatePropagation();
-      if((direction==='up'||direction==='down')&&guideStep(a,direction,ev.repeat))return;
+
       const now=performance.now();if(ev.repeat&&now-lastMove<75)return;lastMove=now;move(direction);return;
     }
     if(ev.key==='Enter'||ev.key==='Select'){
@@ -225,6 +248,7 @@
     }
   },true);
   document.addEventListener('keyup',ev=>{
+    if(ev.key==='ArrowUp'||ev.key==='ArrowDown')stopRepeat();
     if((ev.key==='Enter'||ev.key==='Select')&&consumedEnter){ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=false;}
   },true);
   window.__webtvBack=function(){
