@@ -29,11 +29,13 @@ public final class MainActivity extends Activity {
     private final AtomicLong blocked=new AtomicLong();
     private String navJs="",adJs="",lastSafe=WebPolicy.HOME;
     private boolean early,loading=true,closed,scanning,pressure,cleanupPending,checkingMedia,backBusy,started;
+    private long errorEpoch=0,menuDown=0;
+    private final Runnable releaseBack=()->backBusy=false;
     private volatile boolean authAllowed;
     private long total=-1,cache=-1,lastClean=-1;
     private boolean estimated=true;
     private final Runnable storageTick=new Runnable(){public void run(){if(!started||closed)return;scan();handler.postDelayed(this,25000);}};
-    private final Runnable finishLoading=()->{if(!closed&&loading){loading=false;progress.setVisibility(View.GONE);}};
+    private final Runnable finishLoading=()->{if(!closed&&loading){web.stopLoading();showError("O carregamento demorou demais. Tente novamente.");}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         tv.updates.Updates.start(this);
@@ -47,7 +49,7 @@ public final class MainActivity extends Activity {
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP);root.addView(progress,pp);
         buildError();configure();immersive();
-        web.loadUrl(WebPolicy.HOME);web.requestFocus();
+        navigate(WebPolicy.HOME);
         // Load cached rules asynchronously, then update without blocking first render.
         handler.postDelayed(()->{if(!closed)filters.refresh(false);},1200);
     }
@@ -63,11 +65,38 @@ public final class MainActivity extends Activity {
         errorPanel=new LinearLayout(this);errorPanel.setOrientation(LinearLayout.VERTICAL);errorPanel.setGravity(Gravity.CENTER);errorPanel.setPadding(dp(32),dp(24),dp(32),dp(24));errorPanel.setBackgroundColor(Color.rgb(9,13,22));errorPanel.setVisibility(View.GONE);
         TextView title=new TextView(this);title.setText("Não foi possível conectar");title.setTextSize(28);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);errorPanel.addView(title);
         errorText=new TextView(this);errorText.setTextColor(0xffc1d1e0);errorText.setTextSize(16);errorText.setGravity(Gravity.CENTER);errorText.setPadding(0,dp(10),0,dp(20));errorPanel.addView(errorText);
-        Button retry=new Button(this);retry.setText("Tentar novamente");retry.setOnClickListener(v->{errorPanel.setVisibility(View.GONE);web.loadUrl(lastSafe);web.requestFocus();});errorPanel.addView(retry);
-        Button home=new Button(this);home.setText("Voltar ao início");home.setOnClickListener(v->{errorPanel.setVisibility(View.GONE);web.loadUrl(WebPolicy.HOME);web.requestFocus();});errorPanel.addView(home);
+        Button retry=new Button(this);retry.setText("Tentar novamente");retry.setFocusableInTouchMode(true);styleRecoveryButton(retry);retry.setId(View.generateViewId());retry.setOnClickListener(v->navigate(lastSafe));errorPanel.addView(retry);
+        Button home=new Button(this);home.setText("Voltar ao início");home.setFocusableInTouchMode(true);styleRecoveryButton(home);home.setId(View.generateViewId());home.setOnClickListener(v->goHome());errorPanel.addView(home);
+        retry.setNextFocusDownId(home.getId());home.setNextFocusUpId(retry.getId());
         root.addView(errorPanel,new FrameLayout.LayoutParams(-1,-1));errorPanel.setTag(retry);
     }
-    private void showError(String reason){if(closed)return;loading=false;progress.setVisibility(View.GONE);errorText.setText(reason);errorPanel.setVisibility(View.VISIBLE);((View)errorPanel.getTag()).requestFocus();}
+    private void styleRecoveryButton(Button b){
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+        int[][] keys={new int[]{android.R.attr.state_focused},new int[]{android.R.attr.state_pressed},new int[]{}};
+        int[] colors={0xff164b76,0xff246899,0xff253244};
+        for(int i=0;i<keys.length;i++){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(colors[i]);d.setCornerRadius(dp(6));d.setStroke(dp(i==0?3:1),i==0?0xff7df4ff:0xff4c6177);states.addState(keys[i],d);}
+        b.setBackground(states);b.setTextColor(Color.WHITE);b.setTextSize(18);b.setPadding(dp(16),dp(12),dp(16),dp(12));b.setMinimumHeight(dp(54));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));b.setLayoutParams(lp);
+    }
+    private void restoreWeb(){
+        if(web==null)return;errorEpoch++;errorPanel.setVisibility(View.GONE);
+        if(custom==null)web.setVisibility(View.VISIBLE);web.setFocusable(true);web.setFocusableInTouchMode(true);web.requestFocus();
+    }
+    private void navigate(String url){
+        if(web==null||closed)return;stopPointer();restoreWeb();loading=true;progress.setVisibility(View.VISIBLE);progress.setProgress(5);
+        handler.removeCallbacks(finishLoading);handler.postDelayed(finishLoading,30000);web.loadUrl(url);
+    }
+    private void showError(String reason){
+        if(closed||web==null)return;stopPointer();errorEpoch++;loading=false;handler.removeCallbacks(finishLoading);progress.setVisibility(View.GONE);
+        web.clearFocus();web.setFocusable(false);web.setVisibility(View.INVISIBLE);errorText.setText(reason);errorPanel.setVisibility(View.VISIBLE);
+        View retry=(View)errorPanel.getTag();retry.requestFocus();errorPanel.post(()->{if(!closed&&errorPanel.getVisibility()==View.VISIBLE)retry.requestFocus();});
+    }
+    private void inspectBlank(long epoch){
+        if(closed||web==null||custom!=null||loading||errorPanel.getVisibility()==View.VISIBLE||errorEpoch!=epoch)return;
+        web.evaluateJavascript("(function(){var b=document.body;if(!b)return true;return !((b.innerText||'').trim().length>2||b.querySelector('video,iframe,img,button,input,a[href],canvas,svg'));})()",v->{
+            if(!closed&&web!=null&&!loading&&errorEpoch==epoch&&"true".equals(v))showError("A página não apresentou conteúdo. Tente novamente.");
+        });
+    }
     private WebResourceResponse reject(){blocked.incrementAndGet();return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));}
     private WebResourceResponse inspect(WebResourceRequest request){
         String url=request.getUrl().toString();
@@ -124,19 +153,21 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap f){
                 if(!WebPolicy.firstParty(u)&&!(authAllowed&&WebPolicy.googleLogin(u))){v.stopLoading();return;}
                 if(WebPolicy.firstParty(u))lastSafe=u;
-                loading=true;progress.setVisibility(View.VISIBLE);progress.setProgress(0);errorPanel.setVisibility(View.GONE);
+                loading=true;progress.setVisibility(View.VISIBLE);progress.setProgress(0);restoreWeb();
                 handler.removeCallbacks(finishLoading);handler.postDelayed(finishLoading,30000);
             }
             @Override public void onPageFinished(WebView v,String u){
                 if(closed)return;loading=false;progress.setVisibility(View.GONE);handler.removeCallbacks(finishLoading);
-                if(WebPolicy.firstParty(u)){if(!early)v.evaluateJavascript(navJs+"\n"+adJs,null);if(errorPanel.getVisibility()!=View.VISIBLE)v.requestFocus();}
+                if(WebPolicy.firstParty(u)&&errorPanel.getVisibility()!=View.VISIBLE){if(!early)v.evaluateJavascript(navJs+"\n"+adJs,null);v.requestFocus();final long epoch=errorEpoch;handler.postDelayed(()->inspectBlank(epoch),10000);}
                 scan();maybeClean();
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame())showError("Confira a internet do Fire Stick e tente novamente.");
+                if(r.isForMainFrame())showError("Não foi possível carregar a página. Confira a internet e tente novamente.");
             }
+            @Override public void onReceivedError(WebView v,int code,String description,String failingUrl){if(Build.VERSION.SDK_INT<23&&WebPolicy.firstParty(failingUrl))showError("Não foi possível carregar a página. Tente novamente.");}
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,android.net.http.SslError error){h.cancel();if(error.getUrl()!=null&&(error.getUrl().equals(v.getUrl())||error.getUrl().equals(lastSafe)))showError("Não foi possível verificar a conexão segura. Tente novamente.");}
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
-                if(r.isForMainFrame()&&e.getStatusCode()>=500)showError("O servidor respondeu com erro "+e.getStatusCode()+".");
+                if(r.isForMainFrame()&&e.getStatusCode()>=400)showError("O servidor respondeu com erro "+e.getStatusCode()+".");
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){
                 // Recover safely rather than leaving a black screen after renderer memory pressure.
@@ -144,7 +175,7 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
-            @Override public void onProgressChanged(WebView v,int p){if(loading){progress.setProgress(p);if(p>=100)progress.setVisibility(View.GONE);}}
+            @Override public void onProgressChanged(WebView v,int p){if(loading){progress.setProgress(p);if(p>=100)progress.setProgress(100);}}
             @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message result){blocked.incrementAndGet();return false;}
             @Override public void onPermissionRequest(PermissionRequest request){request.deny();}
             @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback cb){cb.invoke(origin,false,false);}
@@ -171,19 +202,20 @@ public final class MainActivity extends Activity {
     }
     private void togglePointer(){
         if(pointer!=null){stopPointer();return;}
+        if(errorPanel.getVisibility()==View.VISIBLE){Toast.makeText(this,"Use as setas para escolher uma opção",Toast.LENGTH_SHORT).show();return;}
         pointer=new View(this);
         android.graphics.drawable.GradientDrawable dot=new android.graphics.drawable.GradientDrawable();
         dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         dot.setColor(0xff50e7ff);dot.setStroke(3,Color.BLACK);pointer.setBackground(dot);
         pointer.setClickable(false);pointer.setFocusable(false);
-        root.addView(pointer,new FrameLayout.LayoutParams(20,20));
+        int diameter=dp(22);root.addView(pointer,new FrameLayout.LayoutParams(diameter,diameter));
         px=root.getWidth()/2;py=root.getHeight()/2;movePointer(0,0);
         Toast.makeText(this,"Setas movem • OK clica • Voltar desliga o ponteiro",Toast.LENGTH_SHORT).show();
     }
     private void movePointer(int dx,int dy){
         px=Math.max(1,Math.min(root.getWidth()-2,px+dx));
         py=Math.max(1,Math.min(root.getHeight()-2,py+dy));
-        pointer.setX(px-10);pointer.setY(py-10);
+        pointer.setX(px-pointer.getLayoutParams().width/2f);pointer.setY(py-pointer.getLayoutParams().height/2f);
         View target=custom!=null?fullScreen:web;
         long now=SystemClock.uptimeMillis();
         MotionEvent hover=MotionEvent.obtain(now,now,MotionEvent.ACTION_HOVER_MOVE,px,py,0);
@@ -207,8 +239,12 @@ public final class MainActivity extends Activity {
                 target.dispatchTouchEvent(tap);tap.recycle();
             }
         }else{
-            int step=e.getRepeatCount()>8?Math.max(24,root.getWidth()/38):Math.max(6,root.getWidth()/160);
+            int rep=e.getRepeatCount();int step=Math.min(Math.max(16,root.getWidth()/22),Math.max(12,root.getWidth()/85)+rep*3);
+            boolean edge=(up&&py<=step+2)||(down&&py>=root.getHeight()-step-3);
             movePointer(left?-step:right?step:0,up?-step:down?step:0);
+            if(edge&&rep>0&&custom==null&&web!=null){double x=px/(double)Math.max(1,root.getWidth()),y=py/(double)Math.max(1,root.getHeight());
+                web.evaluateJavascript("window.__webtvPointerScroll&&window.__webtvPointerScroll("+x+","+y+","+(down?1:-1)+")",null);}
+
         }
         return true;
     }
@@ -216,8 +252,12 @@ public final class MainActivity extends Activity {
         if(web==null)return super.dispatchKeyEvent(e);
         int key=e.getKeyCode();
         if(key==KeyEvent.KEYCODE_MENU){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)menuDown=e.getEventTime();
             if(e.getAction()==KeyEvent.ACTION_UP){
-                if(pointer!=null)stopPointer();else showTools();
+                boolean longPress=menuDown>0&&e.getEventTime()-menuDown>=650;menuDown=0;
+                if(pointer!=null)stopPointer();
+                else if(longPress&&errorPanel.getVisibility()!=View.VISIBLE)toggleFullscreen();
+                else showTools();
             }
             return true;
         }
@@ -236,18 +276,20 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(pointer!=null){stopPointer();return;}
         if(custom!=null){exitFull();return;}
-        if(errorPanel.getVisibility()==View.VISIBLE){errorPanel.setVisibility(View.GONE);goHome();return;}
+        if(errorPanel.getVisibility()==View.VISIBLE){confirmExit();return;}
         if(backBusy)return;
         View focus=getCurrentFocus();if(focus!=null&&focus!=web){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);}
-        backBusy=true;
+        backBusy=true;handler.removeCallbacks(releaseBack);handler.postDelayed(releaseBack,1800);
         web.evaluateJavascript("typeof window.__webtvBack==='function'&&window.__webtvBack()",value->{
-            backBusy=false;if(closed||"true".equals(value))return;
+            handler.removeCallbacks(releaseBack);backBusy=false;if(closed||web==null||"true".equals(value))return;
             if(web.canGoBack()){web.goBack();return;}
             if(!WebPolicy.HOME.equals(web.getUrl())){goHome();return;}
-            new AlertDialog.Builder(this).setTitle("Sair do SeeYou Web?").setPositiveButton("Sair",(d,w)->finish()).setNegativeButton("Continuar",null).show();
+            confirmExit();
         });
     }
-    private void goHome(){authAllowed=false;web.loadUrl(WebPolicy.HOME);web.requestFocus();}
+    private void confirmExit(){AlertDialog d=new AlertDialog.Builder(this).setTitle("Sair do SeeYou Web?").setPositiveButton("Sair",(v,w)->finish()).setNegativeButton("Continuar",null).create();d.show();d.getButton(AlertDialog.BUTTON_NEGATIVE).setFocusableInTouchMode(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();}
+    private void toggleFullscreen(){if(web==null||closed)return;if(custom!=null){exitFull();return;}web.evaluateJavascript("window.__webtvScreen && window.__webtvScreen()",value->{if(!closed&&!"true".equals(value))Toast.makeText(this,"Abra um vídeo primeiro",Toast.LENGTH_SHORT).show();});}
+    private void goHome(){authAllowed=false;navigate(WebPolicy.HOME);}
     private void showTools(){
         String measured=total<0?"Medindo…":String.format(new Locale("pt","BR"),"%.1f MB de 70 MB%s",total/(1024f*1024f),estimated?" (estimativa)":"");
         LinearLayout controls=new LinearLayout(this);
@@ -262,11 +304,7 @@ public final class MainActivity extends Activity {
             .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Atualizações",(d,w)->tv.updates.Updates.central(this)).create();
         cursor.setOnClickListener(v->{dialog.dismiss();togglePointer();});
         screen.setOnClickListener(v->{
-            dialog.dismiss();
-            if(custom!=null){exitFull();return;}
-            web.evaluateJavascript("window.__webtvScreen && window.__webtvScreen()",result->{
-                if(!"true".equals(result))Toast.makeText(this,"Abra um vídeo primeiro",Toast.LENGTH_SHORT).show();
-            });
+            dialog.dismiss();toggleFullscreen();
         });
         dialog.show();cursor.requestFocus();
     }
@@ -283,7 +321,7 @@ public final class MainActivity extends Activity {
     }
     private void maybeClean(){
         if(closed||!cleanupPending||loading||custom!=null||checkingMedia||web==null)return;
-        if(!started){clean();return;}
+        if(!started||errorPanel.getVisibility()==View.VISIBLE){clean();return;}
         checkingMedia=true;
         web.evaluateJavascript("typeof window.__webtvMediaPlaying==='function'?window.__webtvMediaPlaying():true",v->{
             checkingMedia=false;if(closed||custom!=null||loading)return;
@@ -291,7 +329,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void clean(){
-        if(closed||!cleanupPending||custom!=null)return;
+        if(closed||!cleanupPending||custom!=null||web==null)return;
         cleanupPending=false;lastClean=SystemClock.elapsedRealtime();
         web.clearCache(true); // Never clear cookies, WebStorage, login databases, history or preferences.
         storageWorker.execute(()->StorageSupervisor.clearOwnedTemp(getApplicationContext()));

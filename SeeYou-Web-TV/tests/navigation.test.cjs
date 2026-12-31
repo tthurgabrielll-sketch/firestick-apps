@@ -34,7 +34,7 @@ async function run(){
  await key('ArrowRight');await eq('series','right menu');
  await key('ArrowRight');await eq('movies','right menu 2');
  await key('Enter');assert.equal(await evaluate('window.activations'),1,'native Enter exactly once');passed++;
- await key('ArrowRight');await eq('close','modal focus enters');
+ await eq('close','modal focus enters automatically');
  await key('ArrowRight');await eq('action','modal right');
  assert.ok(await evaluate('window.__webtvBack()'));await eq('movies','back closes dialog');
  await evaluate('document.getElementById("home").focus()');
@@ -49,7 +49,7 @@ async function run(){
  assert.equal(await evaluate('getComputedStyle(document.getElementById("ad")).display'),'none');passed++;
  assert.notEqual(await evaluate('getComputedStyle(document.getElementById("normal")).display'),'none');passed++;
  assert.equal(await evaluate('window.__webtvMediaPlaying()'),false);passed++;
- assert.equal(await evaluate('getComputedStyle(document.querySelector("header button")).fontSize'),'18px','menu typography unchanged');passed++;
+ assert.equal(await evaluate('getComputedStyle(document.querySelector("header button")).fontSize'),'25px','top menu enlarged');passed++;
  assert.equal(await evaluate('getComputedStyle(document.querySelector("h2.text-base")).fontSize'),'18px','section titles mildly increased');passed++;
  assert.equal(await evaluate('getComputedStyle(document.getElementById("row")).scrollbarWidth'),'thin','visible carousel thumb');passed++;
  assert.match(await evaluate('getComputedStyle(document.getElementById("row")).scrollbarColor'),/70, 165, 240/,'blue proportional thumb');passed++;
@@ -95,14 +95,14 @@ async function run(){
    await frame();
    const audio=document.getElementById('audio');audio.focus();audio.click();
    const video=document.querySelector('video');
-   video.dispatchEvent(new Event('playing'));await frame();
+   Object.defineProperties(video,{paused:{value:false},duration:{value:120},readyState:{value:4}});video.dispatchEvent(new Event('playing'));await frame();
    const audioAlone=!document.querySelector('[data-tv-screen]');
    document.getElementById('start').click();audio.click();video.dispatchEvent(new Event('playing'));await frame();
    const full=document.querySelector('[data-tv-screen]')?.clientWidth===innerWidth;
    const back=window.__webtvBack()&&document.activeElement===audio;
    document.getElementById('start').click();audio.click();
    document.querySelector('[data-player]').innerHTML='<iframe src="about:blank#movie" style="width:550px;height:280px"></iframe>';
-   await frame();await frame();
+   await new Promise(r=>setTimeout(r,2500));
    const embedded=!!document.querySelector('[data-tv-screen]');
    window.__webtvBack();
    return [nested,bounded,audioAlone,full,back,embedded,!document.querySelector('[data-tv-screen]')];
@@ -124,7 +124,7 @@ async function run(){
    const other=notice('Outra mensagem'),maintenance=notice('Canais em Manutenção');
    await tick();await tick();
    const dismissed=clicks===1&&other.isConnected&&!maintenance.isConnected;other.remove();
-   const restored=document.activeElement.id;
+   await tick();await tick();const restored=document.activeElement.id;
    document.getElementById('c1').focus();key('ArrowDown');key('ArrowRight');
    const first=document.activeElement.id;
    for(let i=0;i<20;i++)key('ArrowDown');
@@ -141,7 +141,7 @@ async function run(){
    const safe=!document.querySelector('[data-tv-screen]');
    dlg.querySelector('#watch span').click();dlg.remove();
    document.body.innerHTML='<div data-player><video width="440" height="260"></video></div>';
-   await tick();document.querySelector('video').dispatchEvent(new Event('playing'));await tick();
+   await tick();const movie=document.querySelector('video');Object.defineProperties(movie,{paused:{value:false},duration:{value:120},readyState:{value:4}});movie.dispatchEvent(new Event('playing'));await tick();await tick();
    const started=!!document.querySelector('[data-tv-screen]');window.__webtvBack();
    return [dismissed,restored,first,cat,row,chosen,safe,started];
  })()`);
