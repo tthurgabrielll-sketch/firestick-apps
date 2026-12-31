@@ -14,6 +14,16 @@
     button .text-sm.font-semibold,button .text-sm.font-medium{font-size:16px!important;line-height:1.25!important}
     button .block.text-xs,button .text-xs.truncate,button .text-xs.text-zinc-400{font-size:14px!important;line-height:1.25!important}
     body h3.text-sm,body h3.text-xs{font-size:16px!important;line-height:1.25!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group>.w-64,
+    html[data-tv-live] .w-64.shrink-0.pb-2{width:19rem!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group .text-sm.font-semibold{font-size:20px!important;line-height:1.15!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group [class~="text-[13px]"]{font-size:17px!important;line-height:1.18!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group [class~="text-[11px]"],
+    html[data-tv-live] .overflow-y-auto [role=button].group .text-xs,
+    html[data-tv-live] .overflow-y-auto button .tabular-nums{font-size:15px!important;line-height:1.2!important}
+    html[data-tv-live] .overflow-y-auto button.text-left.text-sm{font-size:18px!important;line-height:1.25!important;transition:none!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group{contain:layout style;scroll-margin:5px!important;outline-offset:-3px!important}
+    html[data-tv-live] .overflow-y-auto [role=button].group .animate-pulse{animation:none!important}
     /* The page hides carousel scrollbars. Restore a real proportional thumb, including
        the document scrollbar; no extra controls, polling, or added bottom navigation. */
     html,body,body .scrollbar-hide,body .overflow-x-auto,body .overflow-y-auto,body .rail{
@@ -45,8 +55,9 @@
     if(!document.getElementById('__webtv_style')){
       const style=document.createElement('style');style.id='__webtv_style';style.textContent=css+(window.top===window?readability:'');(document.head||doc()).appendChild(style);
     }
-    if(observer)return;
+    syncLive();if(observer)return;
     observer=new MutationObserver(records=>{
+      syncLive();
       // Dynamic catalog contents change the candidate set. Style animations and focus classes don't.
       if(records.some(r=>r.type==='childList'||r.attributeName==='disabled'||r.attributeName==='hidden'||r.attributeName==='aria-hidden'))cache=null;
       if(!initial&&document.body){const choice=first();if(choice){initial=true;focus(choice);}}
@@ -55,6 +66,14 @@
     });
     observer.observe(doc(),{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','hidden','aria-hidden']});
   }
+  function syncLive(){
+    if(window.top!==window||!doc())return;
+    const on=/^[/]live(?:[/]|$)/.test(location.pathname);
+    if(on!==doc().hasAttribute('data-tv-live')){
+      if(on)doc().setAttribute('data-tv-live','');else doc().removeAttribute('data-tv-live');
+    }
+  }
+  addEventListener('popstate',syncLive);
   function rect(e){const r=e.getBoundingClientRect();return r.width>=8&&r.height>=8?r:null;}
   function valid(e){
     if(!e||!e.isConnected||e.disabled||e.getAttribute('aria-disabled')==='true'||e.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
@@ -107,6 +126,14 @@
   function move(direction){
     const scope=modal();let a=active();
     if(!a||(scope&&!scope.contains(a))||!visible(a)||!rect(a)){return focus(first());}
+    // The live guide and its category column consist of sibling rows.
+    if(!scope&&doc().hasAttribute('data-tv-live')&&(direction==='up'||direction==='down')&&a.parentElement.classList.contains('overflow-y-auto')){
+      const kind=a.matches('[role=button].group')?'[role=button].group':'button.text-left';
+      if(a.matches(kind)){
+        const next=direction==='up'?a.previousElementSibling:a.nextElementSibling;
+        if(next&&next.matches(kind)&&valid(next))return focus(next);
+      }
+    }
     const ar=rect(a),ax=(ar.left+ar.right)/2,ay=(ar.top+ar.bottom)/2;
     const horizontal=direction==='left'||direction==='right',sign=(direction==='left'||direction==='up')?-1:1;
     const row=horizontal?xScroller(a):null;
@@ -120,10 +147,10 @@
       const main=(horizontal?dx:dy)*sign,secondary=Math.abs(horizontal?dy:dx);
       if(main<5||!row&&(b.bottom<0||b.top>innerHeight||b.right<0||b.left>innerWidth))continue;
       if(row&&secondary>(ar.height+b.height)*0.55)continue;
-      if(!valid(e)||(!row&&!visible(e)))continue;
+
       const overlaps=horizontal?Math.min(ar.bottom,b.bottom)>Math.max(ar.top,b.top):Math.min(ar.right,b.right)>Math.max(ar.left,b.left);
       const cost=main+secondary*(overlaps?1.6:4.5)+(overlaps?0:80);
-      if(cost<score){score=cost;best=e;}
+      if(cost<score&&valid(e)&&(row||visible(e))){score=cost;best=e;}
     }
     if(best)return focus(best);
     if(horizontal&&row){row.scrollBy({left:sign*Math.max(120,row.clientWidth*.65),behavior:'instant'});return true;}

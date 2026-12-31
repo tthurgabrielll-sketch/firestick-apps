@@ -26,7 +26,7 @@ async function run(){
  await call('Emulation.setDeviceMetricsOverride',{width:1000,height:720,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:'file://'+fixture});
  const evaluate=async expression=>{let r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
- const active=()=>evaluate('document.activeElement.id');
+ const active=()=>evaluate('document.activeElement?.id');
  const until=async(fn,label)=>{for(let i=0;i<80;i++){if(await fn())return;await delay(60);}throw Error('timeout '+label+' active='+await active());};
  let passed=0;const eq=async(value,label)=>{assert.equal(await active(),value,label);passed++;};
  const key=async k=>{const c={ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Enter:13}[k];const p={key:k,code:k,windowsVirtualKeyCode:c,nativeVirtualKeyCode:c};await call('Input.dispatchKeyEvent',{...p,type:'rawKeyDown'});await call('Input.dispatchKeyEvent',{...p,type:'keyUp'});await delay(85);};
