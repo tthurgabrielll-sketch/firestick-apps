@@ -69,7 +69,7 @@ jobs:
           for abi in arm64-v8a armeabi-v7a universal; do
             file="$(find upstream/smarttubetv/build/outputs/apk/ststable/release -name "*_$abi.apk" -print -quit)"
             test -f "$file"
-            bash TV-SeeYou/tools/sign.sh "$file" "dist/YouTube-33.07-firetv.8-$abi.apk"
+            bash TV-SeeYou/tools/sign.sh "$file" "dist/YouTube-33.07-firetv.9-$abi.apk"
           done
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
@@ -81,10 +81,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view youtube-v33.07-firetv.8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view youtube-v33.07-firetv.9 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create youtube-v33.07-firetv.8 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "YouTube (SmartTube) 33.07-firetv.8" --prerelease --notes "Versão independente baseada em SmartTube MIT. APKs por arquitetura compilados e assinados, com fallback de reconhecimento de voz para Fire OS, MediaSession e Central da TV. Teste de vídeo e Alexa no Fire TV real pendente. Atualização verificada e tentativa de reabertura após confirmação. Segure Menu na tela inicial e solte para configurar o GitHub reserva."
+            gh release create youtube-v33.07-firetv.9 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "YouTube (SmartTube) 33.07-firetv.9" --prerelease --notes "Versão independente baseada em SmartTube MIT. APKs por arquitetura compilados e assinados, com fallback de reconhecimento de voz para Fire OS, MediaSession e Central da TV. Teste de vídeo e Alexa no Fire TV real pendente. Atualização verificada e tentativa de reabertura após confirmação. Abra Configurações → Atualizar para configurar o GitHub reserva."
           fi
 
 

@@ -14,6 +14,9 @@ import org.json.JSONObject;
 public final class Updates implements Application.ActivityLifecycleCallbacks {
  private String status="Ainda sem consulta";
  private boolean manual,repeat;
+ public static void openSettings(){
+  if(instance!=null && instance.front!=null)central(instance.front);
+ }
  public static void central(Activity a){
   start(a);
   Updates u=instance;
