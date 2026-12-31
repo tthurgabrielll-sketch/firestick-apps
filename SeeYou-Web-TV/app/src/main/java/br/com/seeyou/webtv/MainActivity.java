@@ -35,7 +35,9 @@ public final class MainActivity extends Activity {
     private final Runnable storageTick=new Runnable(){public void run(){if(!started||closed)return;scan();handler.postDelayed(this,25000);}};
     private final Runnable finishLoading=()->{if(!closed&&loading){loading=false;progress.setVisibility(View.GONE);}};
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        super.onCreate(state);
+        tv.updates.Updates.start(this);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
         filters=new RemoteFilterStore(getApplicationContext());
