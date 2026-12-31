@@ -1,0 +1,74 @@
+name: Central 2 - reinstalação única
+on:
+  push:
+    branches: [central-chave-v2]
+    paths: ['.github/workflows/central-chave-v2.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  assinar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Conferir os três pacotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object nova.crt)" = 5808865137c02db973453ef59c40a6f7c8a27444
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/central-chave-v2" --jq .object.sha)" = "$GITHUB_SHA"
+          test ! -e nova.cms
+          if gh release view central-tv-2-final; then exit 1; fi
+          mkdir inputs dist
+          get_apk(){
+            curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/aligned.apk?ref=$1" -o "inputs/$2.apk"
+            test "$(git hash-object "inputs/$2.apk")" = "$3"
+          }
+          get_apk 48a7785b9b834165239844c2d193b57ce1ed946e A-Cabo cc6e0802c5f1b779ac573de2234fd997204c3488
+          get_apk f2960442b10e71bffe68b0eb12622eeb0aa6408a SeeYou eb576cfc129eddab6de094aae5629d3f4ceaa941
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18338669382/zip" > yt.zip
+          echo '4ca520dd3575c64bee1225bf109102bb69b864ee51b4c16dd82c71a460caffa6  yt.zip' | sha256sum -c -
+          unzip -p yt.zip '*_universal.apk' > yt.apk
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          zipalign -f -p 4 yt.apk inputs/YouTube.apk
+          check(){
+            zipalign -c -p 4 "inputs/$1.apk"
+            aapt2 dump badging "inputs/$1.apk" > info
+            head -1 info
+            grep -Fq "package: name='$2' versionCode='$3'" info
+            if grep -q '^application-debuggable' info; then exit 1; fi
+          }
+          check A-Cabo com.acabo.tv 9
+          check SeeYou br.com.seeyou.webtv 7
+          check YouTube org.smarttube.stable 2505
+      - name: Assinar e guardar a cópia cifrada
+        run: |
+          set -euo pipefail
+          umask 077
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          openssl rand -hex 32 > "$dir/pass.txt"
+          keytool -genkeypair -alias firetv -keyalg RSA -keysize 3072 -validity 14000 -storetype PKCS12 -keystore "$dir/firetv.p12" -storepass:file "$dir/pass.txt" -keypass:file "$dir/pass.txt" -dname 'CN=Central Fire TV 2'
+          tar -C "$dir" -cf - firetv.p12 pass.txt | openssl cms -encrypt -binary -aes256 -outform PEM -out nova.cms nova.crt
+          keytool -exportcert -alias firetv -keystore "$dir/firetv.p12" -storepass:file "$dir/pass.txt" | sha256sum | cut -d' ' -f1 > nova.pin
+          for app in A-Cabo SeeYou YouTube; do
+            apksigner sign --ks "$dir/firetv.p12" --ks-key-alias firetv --ks-pass "file:$dir/pass.txt" --out "dist/$app.apk" "inputs/$app.apk"
+            apksigner verify --print-certs "dist/$app.apk" > cert
+            test "$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' cert)" = "$(cat nova.pin)"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          git add nova.cms nova.pin
+          git -c user.name=github-actions -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Central 2 • cópia cifrada e certificado verificado'
+          git push origin HEAD:central-chave-v2
+      - name: Publicar os três instaladores e conferir os downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create central-tv-2-final dist/*.apk dist/SHA256SUMS.txt nova.pin --target "$(git rev-parse HEAD)" --title 'Central Fire TV 2 • A Cabo, SeeYou e YouTube' --notes 'Nova assinatura. A Cabo 1.6.0, SeeYou 1.2.0 e YouTube 33.07-firetv.9 universal. Para migrar da assinatura anterior, salve os dados locais e desinstale apenas a versão anterior de cada app antes de instalar o novo APK. A desinstalação apaga dados locais.'
+          gh release download central-tv-2-final -D check
+          cd check
+          sha256sum -c SHA256SUMS.txt
