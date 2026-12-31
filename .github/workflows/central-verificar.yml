@@ -1,0 +1,54 @@
+name: Central - testar assinatura sem publicar
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/central-verificar.yml']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: central-firetv
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Conferir a cópia cifrada e os APKs de referência
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/central"
+          cd "$RUNNER_TEMP/central"
+          export GH_REPO="$GITHUB_REPOSITORY"
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/nova.cms?ref=a1adf5814448abee9c30b3c1d85493afeb717b92" > backup.cms
+          test "$(git hash-object backup.cms)" = 5d3a9474fd857bb766c89c25fc7ca6be4a2eb7cc
+          gh release download central-tv-2-final -p A-Cabo.apk -p YouTube.apk
+          gh release download central-seeyou-8 -p SeeYou-8.apk
+          echo '6b4af39ce3fd33696fae354a3ec2ef55ed8e51100152347c34522b3df474e05c  A-Cabo.apk
+          fce2afc6ed4c3b65392959e238b6079c3acfafb761b0687c7fff826a3ccf6792  SeeYou-8.apk
+          26cd8625832ba4ef44c48f606fe790ed7e29038b16adb8917ccef9f0673c9523  YouTube.apk' | sha256sum -c -
+      - name: Testar a assinatura da Central nos três pacotes
+        env:
+          RECOVERY: ${{ secrets.CENTRAL_RECOVERY_PEM }}
+          BUILD: '0'
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          cd "$RUNNER_TEMP/central"
+          cert() {
+            apksigner verify --print-certs "$1" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}'
+          }
+          check() {
+            cp "$2" aligned.apk
+            BRANCH="$1" bash "$GITHUB_WORKSPACE/central-tv/assinar.sh" assinar
+            test "$(cert "$2")" = "$(cert signed.apk)"
+            echo "$1 OK"
+            rm -f signed.apk signed.apk.idsig aligned.apk
+          }
+          check a-cabo A-Cabo.apk
+          check seeyou-web-tv-v1 SeeYou-8.apk
+          check youtube-central-tv YouTube.apk
