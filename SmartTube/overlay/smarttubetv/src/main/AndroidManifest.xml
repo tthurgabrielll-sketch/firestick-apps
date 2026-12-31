@@ -50,6 +50,7 @@
 
     <!-- android:usesCleartextTraffic - allow HTTP traffic -->
     <!-- Alt cleartext options: https://stackoverflow.com/questions/45940861/android-8-cleartext-http-traffic-not-permitted -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:name="com.liskovsoft.smartyoutubetv2.tv.ui.main.MainApplication"
         android:usesCleartextTraffic="true"
@@ -350,6 +351,12 @@
             android:screenOrientation="unspecified"/>
 
         <!-- END Launchers -->
+        <receiver android:name="tv.updates.AfterUpdate" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+        </receiver>
+        <provider android:name="tv.updates.UpdateProvider" android:authorities="${applicationId}.tvupdates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/tv_update_paths"/>
+        </provider>
     </application>
 
 </manifest>

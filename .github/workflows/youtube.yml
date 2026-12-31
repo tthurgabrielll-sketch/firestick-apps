@@ -1,7 +1,7 @@
 name: Build YouTube SmartTube
 on:
   push:
-    branches: [main]
+    branches: [youtube-central-tv]
     paths: ['SmartTube/**','.github/workflows/youtube.yml','TV-SeeYou/tools/sign.sh']
   workflow_dispatch:
 permissions:
@@ -56,10 +56,17 @@ jobs:
             umask 077
             printf '%s' "$KEY_B64" | base64 -d > "$FIRETV_KEYSTORE"
           fi
+          mkdir -p dist
+          if [ ! -f "$FIRETV_KEYSTORE" ]; then
+            test ! -e tv-update.json || { echo 'Restore the original signing key first'; exit 1; }
+            umask 077
+            keytool -genkeypair -alias "$FIRETV_ALIAS" -keyalg RSA -keysize 3072 -validity 12000 -keystore "$FIRETV_KEYSTORE" -storepass:env FIRETV_STOREPASS -keypass:env FIRETV_KEYPASS -dname 'CN=FireTV YouTube'
+            openssl cms -encrypt -binary -aes256 -in "$FIRETV_KEYSTORE" -outform PEM -out dist/youtube.cms tv-recovery.crt
+          fi
           for abi in arm64-v8a armeabi-v7a universal; do
             file="$(find upstream/smarttubetv/build/outputs/apk/ststable/release -name "*_$abi.apk" -print -quit)"
             test -f "$file"
-            bash TV-SeeYou/tools/sign.sh "$file" "dist/YouTube-33.07-firetv.6-$abi.apk"
+            bash TV-SeeYou/tools/sign.sh "$file" "dist/YouTube-33.07-firetv.7-$abi.apk"
           done
           (cd dist; sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
@@ -71,10 +78,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view youtube-v33.07-firetv.6 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view youtube-v33.07-firetv.7 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; no silent replacement."
           else
-            gh release create youtube-v33.07-firetv.6 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "YouTube (SmartTube) 33.07-firetv.6" --prerelease --notes "Versão independente baseada em SmartTube MIT. APKs por arquitetura compilados e assinados, com fallback de reconhecimento de voz para Fire OS, MediaSession e Central da TV. Teste de vídeo e Alexa no Fire TV real pendente. Assinatura de teste se não houver chave privada configurada. Use ABI disponível no Fire TV."
+            gh release create youtube-v33.07-firetv.7 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "YouTube (SmartTube) 33.07-firetv.7" --prerelease --notes "Versão independente baseada em SmartTube MIT. APKs por arquitetura compilados e assinados, com fallback de reconhecimento de voz para Fire OS, MediaSession e Central da TV. Teste de vídeo e Alexa no Fire TV real pendente. Atualização verificada e tentativa de reabertura após confirmação. Use ABI disponível no Fire TV."
           fi
 
 

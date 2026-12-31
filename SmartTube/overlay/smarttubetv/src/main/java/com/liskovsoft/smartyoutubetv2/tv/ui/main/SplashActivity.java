@@ -17,6 +17,8 @@ public class SplashActivity extends MotherActivity implements SplashView {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        tv.updates.Updates.start(this);
+
 
         mNewIntent = normalizeVoice(getIntent());
 
