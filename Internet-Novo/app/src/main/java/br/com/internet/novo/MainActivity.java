@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
     private boolean playerDocumentStart;
     private View firstCard, homeButton, webProtection, browserSearch, browserRefresh, browserFullscreen;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
-    private volatile String lastAllowed="",lastAllowedHost="";
+    private volatile String lastAllowed="",lastAllowedHost="",compatHost="";
     private String expected="", guardJs="", cosmeticJs="", fullscreenJs="";
     private RemoteFilterStore remoteFilters;
     private PlaybackTestAssets testAssets;
@@ -73,6 +73,21 @@ public final class MainActivity extends Activity {
     private boolean cosmeticDocumentStart;
     private boolean browsing, firstLoad, documentStart, confirmPending;
     private float pointerX=-1,pointerY=-1;
+    private int scrollX,scrollY;
+    private boolean scrollPosted;
+    private String lastNotice="";
+    private long lastNoticeAt;
+    private void smoothRemoteScroll(int x,int y){
+        if(web==null)return;
+        scrollX=Math.max(-web.getWidth(),Math.min(web.getWidth(),scrollX+x));
+        scrollY=Math.max(-web.getHeight(),Math.min(web.getHeight(),scrollY+y));
+        if(scrollPosted)return;
+        scrollPosted=true;
+        final WebView active=web;
+        active.postOnAnimation(()->{int dx=scrollX,dy=scrollY;scrollX=scrollY=0;scrollPosted=false;
+            if(browsing&&web==active&&videoFrame==null)active.scrollBy(dx,dy);
+        });
+    }
     private final ExecutorService storageWorker=Executors.newSingleThreadExecutor();
     private boolean destroyed, storageScanning, storagePressure, mediaCheckPending, cleanupPending;
     private long storageTotal=-1L, storageCache=-1L, lastCleanup=-1L;
@@ -263,7 +278,7 @@ public final class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setMediaPlaybackRequiresUserGesture(false);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
-        s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
+        s.setSupportZoom(false);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setTextZoom(100);
         if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -293,7 +308,7 @@ public final class MainActivity extends Activity {
                 String url=req.getUrl().toString();
                 if(!req.isForMainFrame()) {
                     if(MediaRequestPolicy.safeEmbeddedInternal(url))return false;
-                    if(!Protection.isHttps(url) || Protection.blockResource(url) || communityBlocked(url)){blockedNav.incrementAndGet();return true;}return false;
+                    if(!Protection.isHttps(url) || Protection.blockResource(url) || communitySubresourceMatch(Protection.host(url))!=CommunityIndex.Match.NONE){blockedNav.incrementAndGet();return true;}return false;
                 }
                 return decideNavigation(url,req.hasGesture());
             }
@@ -305,7 +320,7 @@ public final class MainActivity extends Activity {
                    (!expected.equals(url)&&!Protection.sameSite(lastAllowed,url)&&!Protection.sameSite(expected,url))){
                     v.stopLoading();blockedNav.incrementAndGet();notice("Redirecionamento bloqueado");return;
                 }
-                lastAllowed=url;lastAllowedHost=Protection.host(url);expected="";lastOkAt=-1L;playbackDiagnostics.reset();updateHost(url);loading.setVisibility(View.VISIBLE);
+                lastAllowed=url;lastAllowedHost=Protection.host(url);if(!lastAllowedHost.equals(compatHost))compatHost="";expected="";lastOkAt=-1L;playbackDiagnostics.reset();updateHost(url);loading.setVisibility(View.VISIBLE);
                 injectProtectionFallback(v,false);
             }
             @Override public void onPageFinished(WebView v,String url){
@@ -351,7 +366,9 @@ public final class MainActivity extends Activity {
                 root.addView(videoFrame,new FrameLayout.LayoutParams(-1,-1));videoFrame.addView(view,new FrameLayout.LayoutParams(-1,-1));
                 fullscreenCursor=new CursorLayer(MainActivity.this,true);fullscreenCursor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
                 videoFrame.addView(fullscreenCursor,new FrameLayout.LayoutParams(-1,-1));
-                browser.setVisibility(View.GONE);view.setFocusableInTouchMode(true);view.requestFocus();fullscreenCursor.bringToFront();immersive();
+                // INVISIBLE retains the underlying WebView's measured viewport and
+                // surface geometry. GONE can collapse it while Chromium transitions.
+                browser.setVisibility(View.INVISIBLE);view.setFocusableInTouchMode(true);view.requestFocus();fullscreenCursor.bringToFront();immersive();
             }
             @Override public void onHideCustomView(){exitVideo();}
         });
@@ -370,6 +387,13 @@ public final class MainActivity extends Activity {
         if(remoteFilters==null||Protection.sameSiteHosts(lastAllowedHost,host))return CommunityIndex.Match.NONE;
         return remoteFilters.matchHost(host);
     }
+    private CommunityIndex.Match communitySubresourceMatch(String host){
+        CommunityIndex.Match match=communityMatch(host);
+        // Explicit per-site diagnostic only. Never relax popup/ad-specific hosts,
+        // local advertising rules or top-level redirects.
+        return match==CommunityIndex.Match.GENERAL&&!compatHost.isEmpty()&&compatHost.equals(lastAllowedHost)
+            ?CommunityIndex.Match.NONE:match;
+    }
     private boolean communityBlocked(String url){
         return communityMatch(Protection.host(url))!=CommunityIndex.Match.NONE;
     }
@@ -380,7 +404,7 @@ public final class MainActivity extends Activity {
         String reason=null;
         if(Protection.blockResource(url))reason="local";
         else if(subresource){
-            CommunityIndex.Match match=communityMatch(host);
+            CommunityIndex.Match match=communitySubresourceMatch(host);
             if(match==CommunityIndex.Match.STRICT)reason="strict";
             else if(match==CommunityIndex.Match.GENERAL){
                 if(MediaRequestPolicy.identifiedMedia(url,method,headers)){playbackDiagnostics.mediaAllowed();return null;}
@@ -410,7 +434,7 @@ public final class MainActivity extends Activity {
     private void openDirect(String url){
         if(!Protection.isHttps(url)||Protection.blockResource(url)){notice("Endereço não permitido");return;}
         hideKeyboard();boolean entering=!browsing;browsing=true;
-        firstLoad=entering;lastOkAt=-1L;playbackDiagnostics.reset();lastAllowed=url;lastAllowedHost=Protection.host(url);expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
+        firstLoad=entering;lastOkAt=-1L;compatHost="";playbackDiagnostics.reset();lastAllowed=url;lastAllowedHost=Protection.host(url);expected=url;home.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);
         web.onResume();web.stopLoading();if(entering){pointerX=-1;pointerY=-1;}
         updateHost(url);web.loadUrl(url);focusPage();
     }
@@ -420,16 +444,18 @@ public final class MainActivity extends Activity {
     }
     private void focusPage(){if(web!=null&&browsing){web.requestFocus();cursor.setVisibility(View.VISIBLE);cursor.invalidate();}}
     private void showHome(boolean stop){
-        exitVideo();hideKeyboard();lastOkAt=-1L;browsing=false;expected="";lastAllowed="";lastAllowedHost="";confirmPending=false;
+        exitVideo();hideKeyboard();lastOkAt=-1L;browsing=false;compatHost="";expected="";lastAllowed="";lastAllowedHost="";confirmPending=false;
         if(web!=null&&stop){web.stopLoading();web.loadUrl("about:blank");web.clearHistory();web.onPause();}
         if(browser!=null)browser.setVisibility(View.GONE);home.setVisibility(View.VISIBLE);firstCard.requestFocus();maybeCleanStorage();requestStorageScan();if(remoteFilters!=null)remoteFilters.refresh(false);
     }
     private void exitVideo(){
-        if(videoFrame==null)return;root.removeView(videoFrame);videoFrame=null;fullscreenContent=null;fullscreenCursor=null;lastOkAt=-1L;
+        if(videoFrame==null)return;videoFrame.removeAllViews();root.removeView(videoFrame);videoFrame=null;fullscreenContent=null;fullscreenCursor=null;lastOkAt=-1L;
         WebChromeClient.CustomViewCallback cb=fullscreenCallback;fullscreenCallback=null;if(cb!=null)cb.onCustomViewHidden();
         if(browsing){browser.setVisibility(View.VISIBLE);toolbar.setVisibility(View.VISIBLE);focusPage();}immersive();maybeCleanStorage();
     }
     private void notice(String s){
+        long now=SystemClock.uptimeMillis();if(s.equals(lastNotice)&&now-lastNoticeAt<1800)return;
+        lastNotice=s;lastNoticeAt=now;
         if(!browsing||status==null){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();return;}
         status.setText(s);status.setVisibility(View.VISIBLE);status.bringToFront();
         handler.removeCallbacks(hideStatus);handler.postDelayed(hideStatus,2200);
@@ -445,15 +471,30 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
     private void showPlaybackDiagnostics(){
-        String report=playbackDiagnostics.report();
+        String report=playbackDiagnostics.report()+
+            (!compatHost.isEmpty()?"\nCompatibilidade temporária ativa. Filtros locais e pop-ups permanecem ativos.":"");
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Diagnóstico do player").setMessage(report+"\n\nNão é possível ver o estado interno de um player externo fechado.")
-            .setPositiveButton("Testar vídeo local",(d,w)->openPlaybackTest()).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true)).setNegativeButton("Voltar",(d,w)->showProtection()).create();
+            .setPositiveButton("Testar vídeo local",(d,w)->openPlaybackTest()).setNeutralButton("Compatibilidade",(d,w)->showCompatibility()).setNegativeButton("Voltar",(d,w)->showProtection()).create();
         dlg.show();
         if(browsing&&web!=null){
             web.evaluateJavascript("(function(){var a=document.querySelectorAll('video'),s=[];for(var i=0;i<Math.min(a.length,3);i++){var v=a[i],ahead=0,q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;for(var j=0;j<v.buffered.length;j++){if(v.buffered.start(j)<=v.currentTime&&v.currentTime<=v.buffered.end(j))ahead=Math.max(0,v.buffered.end(j)-v.currentTime);}s.push('Vídeo '+(i+1)+': '+(v.paused?'pausado':'ativo')+', tempo '+v.currentTime.toFixed(1)+'s, buffer '+ahead.toFixed(1)+'s, estado '+v.readyState+'/'+v.networkState+', erro '+(v.error?v.error.code:0)+(q?', quadros perdidos '+q.droppedVideoFrames+'/'+q.totalVideoFrames:''));}return s.length?s.join(' | '):'Nenhum vídeo acessível neste quadro';})()",value->{
                 if(dlg.isShowing())dlg.setMessage(report+"\n\n"+(value==null?"Estado não disponível":value));
             });
         }
+    }
+    private void showCompatibility(){
+        if(!browsing||web==null){notice("Abra uma página primeiro");return;}
+        final String host=lastAllowedHost;
+        final boolean active=host.equals(compatHost);
+        new AlertDialog.Builder(this).setTitle("Compatibilidade da página")
+            .setMessage(active?"Restaurar filtro comunitário geral?":
+                "Se um player legítimo não carregar, teste sem a lista comunitária geral nesta página. O bloqueio de anúncios conhecidos, pop-ups, protocolos inseguros e redirecionamentos continua ativo. Outros rastreadores podem carregar durante o teste.")
+            .setNegativeButton("Cancelar",null).setNeutralButton("Limpar cache",(d,w)->performCacheCleanup(true))
+            .setPositiveButton(active?"Restaurar":"Testar",(d,w)->{
+                if(browsing&&web!=null&&host.equals(lastAllowedHost)){
+                    compatHost=active?"":host;expected=lastAllowed;web.reload();focusPage();
+                }
+            }).show();
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         int key=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
@@ -499,11 +540,11 @@ public final class MainActivity extends Activity {
         if(key==KeyEvent.KEYCODE_DPAD_DOWN)pointerY+=step;
         if(key==KeyEvent.KEYCODE_DPAD_LEFT)pointerX-=step;
         if(key==KeyEvent.KEYCODE_DPAD_RIGHT)pointerX+=step;
-        if(pointerY<pad){web.scrollBy(0,-Math.round(step*3));pointerY=pad;}
-        if(pointerY>h-pad){web.scrollBy(0,Math.round(step*3));pointerY=h-pad;}
-        if(pointerX<pad){web.scrollBy(-Math.round(step*2),0);pointerX=pad;}
-        if(pointerX>w-pad){web.scrollBy(Math.round(step*2),0);pointerX=w-pad;}
-        cursor.setVisibility(View.VISIBLE);cursor.invalidate();
+        if(pointerY<pad){smoothRemoteScroll(0,-Math.round(step*3));pointerY=pad;}
+        if(pointerY>h-pad){smoothRemoteScroll(0,Math.round(step*3));pointerY=h-pad;}
+        if(pointerX<pad){smoothRemoteScroll(-Math.round(step*2),0);pointerX=pad;}
+        if(pointerX>w-pad){smoothRemoteScroll(Math.round(step*2),0);pointerX=w-pad;}
+        cursor.setVisibility(View.VISIBLE);cursor.postInvalidateOnAnimation();
     }
     private void confirmPointer(){
         if(web==null||!browsing)return;initPointer();long now=SystemClock.uptimeMillis();
@@ -532,7 +573,7 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript(script,result->{
             if(!browsing||web!=current||!page.equals(lastAllowed)||videoFrame!=null)return;
             if(!"\"not-player\"".equals(result)&&result!=null&&
-                (result.contains("fullscreen-requested")||result.contains("fullscreen-active")||result.contains("player-fallback"))){
+                (result.contains("fullscreen-requested")||result.contains("fullscreen-active"))){
                 toolbar.setVisibility(View.GONE);focusPage();
                 current.post(()->{if(browsing&&web==current&&videoFrame==null){focusPage();cursor.invalidate();}});
             }

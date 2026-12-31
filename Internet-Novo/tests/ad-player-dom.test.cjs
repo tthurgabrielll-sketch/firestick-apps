@@ -58,7 +58,7 @@ setTimeout(function(){
  let initialPlay=playCalled;fullscreen((r.left+r.width/2)/innerWidth,(r.top+r.height/2)/innerHeight);
  let nested=document.getElementById('nested'),inside=nested.contentDocument.getElementById('inside');
  Object.defineProperty(inside,'paused',{get:()=>true});inside.play=function(){nestedPlay++;return Promise.resolve()};
- nested.requestFullscreen=function(){nestedFull++;return Promise.resolve()};
+ inside.requestFullscreen=function(){nestedFull++;return Promise.resolve()};
  let nr=nested.getBoundingClientRect(), nestedResult=fullscreen((nr.left+nr.width/2)/innerWidth,(nr.top+nr.height/2)/innerHeight);
  let hidden=id=>getComputedStyle(document.getElementById(id)).display==='none';
  let checks=[
@@ -68,6 +68,7 @@ setTimeout(function(){
  ['brand overlay hidden',hidden('brand')],['brand QR hidden',hidden('brandqr')],['editorial retained',!hidden('editorial')],
  ['video fullscreen',result==='fullscreen-requested'&&videoCalled===2],
  ['paused video starts',initialPlay===1],['playing video not toggled or played twice',playCalled===1],
+ ['video fit contain',getComputedStyle(v).objectFit==='contain'],
  ['contained video starts in same-origin iframe',nestedResult==='fullscreen-requested'&&nestedPlay===1&&nestedFull===1],
  ['black residual bar and X removed',hidden('blackbar')],
  ['late residual bar removed',hidden('latebar')],
@@ -77,11 +78,11 @@ setTimeout(function(){
  ['animation did not trigger broad rescans',window.__internetCosmeticStats().inspected-before<10],
  ['allowed frame fullscreen',frameResult==='fullscreen-requested'&&frameCalled===1]];
  document.getElementById('results').textContent='FIXTURE_'+checks.filter(c=>c[1]).length+'_OF_'+checks.length+' '+JSON.stringify(checks);
-},3400);
+},3800);
 </script></body>`);
 try{
  const bin=process.env.CHROMIUM_PATH||'/usr/bin/google-chrome';
- const r=cp.spawnSync(bin,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--disable-default-apps','--disable-sync','--no-first-run','--disable-component-update','--user-data-dir='+profile,'--window-size=1000,700','--virtual-time-budget=4500','--dump-dom','file://'+file],{encoding:'utf8',timeout:25000,maxBuffer:10*1024*1024});
+ const r=cp.spawnSync(bin,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--disable-default-apps','--disable-sync','--no-first-run','--disable-component-update','--user-data-dir='+profile,'--window-size=1000,700','--virtual-time-budget=5000','--dump-dom','file://'+file],{encoding:'utf8',timeout:25000,maxBuffer:10*1024*1024});
  if(r.error||r.status!==0)throw new Error(String(r.error||r.stderr));
  const result=r.stdout.match(/<div id="results">([^<]*)<\/div>/);
  console.log(result?result[1]:'fixture did not emit results');

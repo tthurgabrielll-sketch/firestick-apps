@@ -23,7 +23,7 @@ function html(req,res,mse=false){
     h=h.replace('src="/playback-test.mp4"','')
       .replace('</script></body>', '</script><script>(function(){var v=document.getElementById("clip");if(!window.MediaSource)throw Error("No MSE");var ms=new MediaSource();v.src=URL.createObjectURL(ms);ms.addEventListener("sourceopen",async function(){if(ms.sourceBuffers.length)return;var b=ms.addSourceBuffer(\'video/mp4; codecs="avc1.42C01E"\');var r=await fetch("/fragment.mp4");b.addEventListener("updateend",function(){if(ms.readyState==="open")ms.endOfStream();},{once:true});b.appendBuffer(await r.arrayBuffer());});})();</script></body>');
   }
-  h=h.replace('</body>', '<div class="ad-overlay" id="fixture-ad">Chillbet</div><script>setInterval(function(){if(parent!==window)parent.postMessage({test:window.__internetPlaybackTest(),full:!!document.fullscreenElement,ad:getComputedStyle(document.getElementById("fixture-ad")).display},"*");},150);</script></body>');
+  h=h.replace('</body>', '<style>video{object-fit:cover!important;object-position:top!important}</style><div class="ad-overlay" id="fixture-ad">Chillbet</div><script>setInterval(function(){if(parent!==window)parent.postMessage({test:window.__internetPlaybackTest(),full:!!document.fullscreenElement,fit:getComputedStyle(document.getElementById("clip")).objectFit,ad:getComputedStyle(document.getElementById("fixture-ad")).display},"*");},150);</script></body>');
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(h);
 }
 const frame=http.createServer((req,res)=>{
@@ -72,6 +72,8 @@ async function run(){
     assert.ok(!next.paused&&next.error===0&&next.time>first.time+0.65,name+' playhead actually advances');
     let full=await evaluate('!!document.fullscreenElement'+(cross?'||!!(window.frameState&&window.frameState.full)':''));
     assert.ok(full,name+' actual fullscreen after two trusted clicks');
+    const fit=await evaluate(cross?'window.frameState&&window.frameState.fit':'getComputedStyle(document.getElementById("clip")).objectFit');
+    assert.equal(fit,'contain',name+' preserve full video instead of cropping');
     const ad=await evaluate(cross?'window.frameState&&window.frameState.ad':'getComputedStyle(document.getElementById("fixture-ad")).display');
     assert.equal(ad,'none',name+' ad still filtered');
     console.log('REAL_PLAYBACK '+name+' pass: time '+first.time.toFixed(2)+' -> '+next.time.toFixed(2)+'s, start '+(Date.now()-start)+'ms, fullscreen='+full+', frames='+next.frames);

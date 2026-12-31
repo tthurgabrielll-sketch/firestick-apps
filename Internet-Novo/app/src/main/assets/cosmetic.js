@@ -103,9 +103,19 @@
   function adWrapper(el){
     return /(?:^|[\s_-])(?:ad|ads|advert|advertisement|publicidade|chillbet|popunder|bannerads)(?:[\s_-]|$)|(?:ad|ads)(?:overlay|wrapper|container|holder|slot|close|banner)|chillbet/.test(marker(el));
   }
+  // Bounded text extraction: textContent on a live catalog/player subtree can
+  // allocate enormous strings every time a counter or card changes.
+  function shortText(el,limit){
+    var out='',walker,n,count=0;
+    try{
+      walker=el.ownerDocument.createTreeWalker(el,4,null,false);
+      while((n=walker.nextNode())&&count++<48&&out.length<limit)out+=' '+String(n.nodeValue||'').slice(0,limit-out.length);
+    }catch(e){return '';}
+    return out.slice(0,limit);
+  }
   function dataFor(doc,el,portal){
     var tag=String(el.tagName||'').toLowerCase(), mark=marker(el);
-    var t=String(el.textContent||'').slice(0,900), ownUrl=safeAttr(el,'href')||safeAttr(el,'src');
+    var t=shortText(el,900), ownUrl=safeAttr(el,'href')||safeAttr(el,'src');
     var known=safeMatch(el,KNOWN), ownPromo=ownUrl&&isPromoLink(ownUrl,doc);
     var possibleText=chillbetText(t)||containsPromo(t)||gamblingText(t);
     var robot=/robot|robo|captcha/i.test(t);
@@ -210,7 +220,7 @@
         if(!el.__internetFrameObserved){el.__internetFrameObserved=true;el.addEventListener('load',function(e){try{if(e.target.contentDocument)install(e.target.contentDocument);}catch(_){};});}
       }
       // An ad can add a new X control after the creative was already hidden.
-      if(safeMatch(el,CANDIDATES)){
+      if(adWrapper(el)||/overlay|popup|banner|promo|dialog/.test(marker(el))||safeMatch(el,'button,[role=dialog]')){
         var hidden=safeQuery(el,'[data-internet-blocked="1"]');if(hidden)collapseResidual(hidden);
       }
       var decision=classify(dataFor(doc,el,portal));
@@ -219,7 +229,7 @@
       if(tag==='img'||tag==='canvas'){
         var p=el.parentElement;
         for(var i=0;p&&p!==doc.body&&p!==root&&i<3;i++,p=p.parentElement){
-          var t=String(p.textContent||'');if(t.length>700)break;
+          var t=shortText(p,701);if(t.length>700)break;
           if(!/robot|robo|captcha|chillbet/i.test(t))continue;
           var result=classify(dataFor(doc,p,portal));
           if(result==='hide'){hide(p);break;}
@@ -230,23 +240,28 @@
     var WATCH=CANDIDATES+',a[href],img';
     function enqueue(el,subtree){
       if(!el||el.nodeType!==1||el===root||el===doc.body||blocked(el))return;
+      // Streaming widgets frequently replace small unmarked divs/spans. Avoid
+      // queuing every leaf; discover candidates for a newly inserted subtree
+      // once and only classify relevant elements.
+      if(!subtree&&!safeMatch(el,WATCH))return;
+      if(subtree&&!safeMatch(el,WATCH)&&!el.firstElementChild)return;
       var priority=safeMatch(el,KNOWN);
       if(queue.length>=180){if(!priority)return;var dropped=queue.pop();if(seen&&dropped)seen.delete(dropped.el);}
       if(!seen||!seen.has(el)){if(seen)seen.add(el);var task={el:el,subtree:subtree};if(priority)queue.unshift(task);else queue.push(task);}
     }
     function schedule(){
-      if(!timer&&queue.length)timer=doc.defaultView.setTimeout(flush,650);
+      if(!timer&&queue.length)timer=doc.defaultView.setTimeout(flush,750);
     }
     function flush(){
       timer=0;batches++;
       var start=Date.now(),count=0;
-      while(queue.length&&count<48&&(count===0||Date.now()-start<12)){
+      while(queue.length&&count<36&&(count===0||Date.now()-start<7)){
         var item=queue.shift(),el=item.el;if(seen)seen.delete(el);
         if(!root.contains(el)||blocked(el))continue;
-        count++;inspect(el);
+        count++;if(safeMatch(el,WATCH))inspect(el);
         if(item.subtree&&!blocked(el)){
           var children=[];try{children=el.querySelectorAll(WATCH);}catch(e){}
-          for(var i=0;i<Math.min(children.length,35);i++)enqueue(children[i],false);
+          for(var i=0;i<Math.min(children.length,20);i++)enqueue(children[i],false);
         }
       }
       schedule();
@@ -285,7 +300,10 @@
           }else{
             if(safeMatch(target,CANDIDATES)&&!blocked(target))enqueue(target,false);
             for(var j=0;j<Math.min(rec.addedNodes.length,20);j++){
-              var added=rec.addedNodes[j];if(added.nodeType===1&&added.tagName!=='SCRIPT'&&added.tagName!=='STYLE')enqueue(added,true);
+              var added=rec.addedNodes[j];if(added.nodeType===1&&added.tagName!=='SCRIPT'&&added.tagName!=='STYLE'){
+                if(safeMatch(added,CLOSE)&&closeControl(added)&&target){var already=safeQuery(target,'[data-internet-blocked="1"]');if(already)collapseResidual(already);}
+                enqueue(added,true);
+              }
             }
 
           }

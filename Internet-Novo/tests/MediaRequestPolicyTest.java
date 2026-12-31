@@ -15,6 +15,7 @@ public class MediaRequestPolicyTest{
         check(MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/part.ts","GET",header("Range","bytes=0-")),"HLS segment");
         check(MediaRequestPolicy.identifiedMedia("https://cdn.example.test/media/opaque","GET",header("Sec-Fetch-Dest","video")),"opaque media destination");
         check(MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/manifest","GET",header("Accept","application/dash+xml")),"DASH explicit accept");
+        check(MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/manifest","GET",header("Accept","application/x-mpegURL")),"legacy HLS MIME");
         check(!MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/chunk.mp4","GET",header("Sec-Fetch-Dest","script")),"script masquerading as media");
         check(!MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/chunk.mp4","GET",header("Accept","text/html,application/xhtml+xml")),"frame masquerading as media");
         check(!MediaRequestPolicy.identifiedMedia("https://cdn.example.test/live/chunk.mp4","POST",header("Accept","video/mp4")),"no POST exception");

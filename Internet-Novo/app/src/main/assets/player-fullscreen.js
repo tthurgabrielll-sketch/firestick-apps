@@ -1,6 +1,28 @@
 (function (rx,ry) {
   'use strict';
   // Installed at document start in each permitted frame, or invoked directly by the remote.
+  // Never use a fill/crop scaling mode for an actual player. A video's intrinsic
+  // aspect ratio is authoritative; black letter/pillar-boxing is intentional.
+  function installFit(doc){
+    if(!doc||!doc.documentElement||doc.getElementById('__internetFitCSS'))return;
+    var style=doc.createElement('style');style.id='__internetFitCSS';
+    style.textContent='video[controls],video[data-internet-fit="1"]{object-fit:contain!important;object-position:50% 50%!important;}'+
+      'video:fullscreen{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;transform:none!important;}'+
+      ':fullscreen video{object-fit:contain!important;object-position:center!important;}'+
+      'video:-webkit-full-screen{width:100%!important;height:100%!important;object-fit:contain!important;object-position:center!important;transform:none!important;}'+
+      ':-webkit-full-screen video{object-fit:contain!important;object-position:center!important;}';
+    (doc.head||doc.documentElement).appendChild(style);
+  }
+  function fit(v){
+    if(!v||String(v.tagName).toLowerCase()!=='video')return;
+    try{
+      installFit(v.ownerDocument);v.setAttribute('data-internet-fit','1');
+      // Also override an inline object-fit:cover rule in a real player, without
+      // changing its bounding box, dimensions, playback speed or source.
+      v.style.setProperty('object-fit','contain','important');
+      v.style.setProperty('object-position','center','important');
+    }catch(e){}
+  }
   function attr(el,k){return el&&el.getAttribute?el.getAttribute(k)||'':'';}
   function matches(el,s){try{var f=el.matches||el.webkitMatchesSelector;return !!(f&&f.call(el,s));}catch(e){return false;}}
   var excluded='[data-internet-blocked="1"],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey],.mc-bonus-banner,.mc-unitv-banner,.ad-overlay,.popup-ad,.popunder,[data-ad-slot]';
@@ -23,7 +45,7 @@
         var inner=hit.contentDocument,r=hit.getBoundingClientRect();
         if(inner&&inner.defaultView){
           var child=find(inner,(x-r.left)*inner.defaultView.innerWidth/r.width,(y-r.top)*inner.defaultView.innerHeight/r.height,depth+1);
-          if(child&&child.video)return {video:child.video,frame:hit,doc:doc};
+          if(child&&child.video)return {video:child.video,frame:hit,doc:child.doc||inner};
         }
       }catch(e){}
       return {frame:hit,doc:doc};
@@ -51,10 +73,10 @@
   }
   function activate(found){
     if(!found)return 'not-player';
-    if(found.video)play(found.video);
-    var target=found.frame||found.video;
+    if(found.video){fit(found.video);play(found.video);}
+    var target=found.video||found.frame;
     if(!target)return 'player-fallback';
-    if(found.frame&&!target.hasAttribute('allowfullscreen')&&!/\bfullscreen\b/i.test(attr(target,'allow')))return 'player-fallback';
+    if(!found.video&&found.frame&&!target.hasAttribute('allowfullscreen')&&!/\bfullscreen\b/i.test(attr(target,'allow')))return 'player-fallback';
     if(found.doc.fullscreenElement||found.doc.webkitFullscreenElement)return 'fullscreen-active';
     var request=target.requestFullscreen||target.webkitRequestFullscreen||target.webkitRequestFullScreen;
     if(typeof request!=='function')return 'player-fallback';
@@ -68,6 +90,13 @@
     }
     if(window.__internetPlayerClicks)return 'installed';
     window.__internetPlayerClicks=true;
+    installFit(document);
+    document.addEventListener('DOMContentLoaded',function(){installFit(document);},{once:true});
+    // Capture one play event per actual video instead of polling all frames.
+    document.addEventListener('playing',function(e){
+      var v=e.target;if(String(v.tagName||'').toLowerCase()!=='video')return;
+      var r=v.getBoundingClientRect();if(r.width>=120&&r.height>=70)fit(v);
+    },true);
     var last=0,lastX=0,lastY=0;
     document.addEventListener('click',function(e){
       if(!e.isTrusted)return;
@@ -79,6 +108,7 @@
       // Preserve ordinary clicks and unknown/custom controls; only suppress the second
       // toggle when we positively identify a native HTML video in this document.
       if(!target||!target.video)return;
+      // A second click on a genuine video must not toggle playback back off.
       e.preventDefault();e.stopImmediatePropagation();
       activate(target);
     },true);

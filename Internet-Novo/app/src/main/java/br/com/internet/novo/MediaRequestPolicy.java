@@ -28,7 +28,7 @@ final class MediaRequestPolicy {
             if(accept.contains("text/html")||accept.contains("javascript")||accept.contains("text/css")||accept.contains("image/"))return false;
             // A file suffix alone is insufficient for unknown legacy callbacks (no request metadata).
             if(dest.equals("video")||dest.equals("audio")||accept.contains("video/")||accept.contains("audio/")||
-               accept.contains("application/vnd.apple.mpegurl")||accept.contains("application/dash+xml"))return true;
+               accept.contains("application/vnd.apple.mpegurl")||accept.contains("application/x-mpegurl")||accept.contains("application/mpegurl")||accept.contains("application/dash+xml"))return true;
             if(!MEDIA.matcher(path).matches())return false;
             return !dest.isEmpty()||!accept.isEmpty()||range.startsWith("bytes=");
         }catch(Exception e){return false;}
