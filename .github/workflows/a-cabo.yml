@@ -68,8 +68,10 @@ jobs:
           arch: x86_64
           script: |
             adb install A-Cabo.apk
-            adb shell am start -W -n com.acabo.tv/.MainActivity
+            adb shell am start -n com.acabo.tv/.MainActivity
             sleep 15
+            adb logcat -b crash -d
+            adb logcat -d -t 100 | tail -50
             adb shell pidof com.acabo.tv
             adb shell input keyevent 23
             sleep 12
