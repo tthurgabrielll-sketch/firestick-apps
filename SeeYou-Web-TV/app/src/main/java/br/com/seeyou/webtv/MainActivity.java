@@ -150,7 +150,7 @@ public final class MainActivity extends Activity {
             @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback cb){cb.invoke(origin,false,false);}
             @Override public void onShowCustomView(View view,CustomViewCallback callback){
                 if(custom!=null){callback.onCustomViewHidden();return;}
-                custom=view;customCallback=callback;fullScreen=new FrameLayout(MainActivity.this);fullScreen.setBackgroundColor(Color.BLACK);
+                stopPointer();custom=view;customCallback=callback;fullScreen=new FrameLayout(MainActivity.this);fullScreen.setBackgroundColor(Color.BLACK);
                 fullScreen.addView(view,new FrameLayout.LayoutParams(-1,-1));root.addView(fullScreen,new FrameLayout.LayoutParams(-1,-1));
                 web.setVisibility(View.INVISIBLE);fullScreen.setFocusableInTouchMode(true);view.requestFocus();immersive();
             }
@@ -159,14 +159,69 @@ public final class MainActivity extends Activity {
     }
     private void exitFull(){
         if(custom==null)return;
+        stopPointer();
         if(fullScreen!=null){fullScreen.removeAllViews();root.removeView(fullScreen);}
         WebChromeClient.CustomViewCallback cb=customCallback;custom=null;customCallback=null;fullScreen=null;
         web.setVisibility(View.VISIBLE);web.requestFocus();immersive();if(cb!=null)cb.onCustomViewHidden();maybeClean();
     }
+    private View pointer;
+    private int px,py;
+    private void stopPointer(){
+        if(pointer!=null){root.removeView(pointer);pointer=null;}
+    }
+    private void togglePointer(){
+        if(pointer!=null){stopPointer();return;}
+        pointer=new View(this);
+        android.graphics.drawable.GradientDrawable dot=new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor(0xff50e7ff);dot.setStroke(3,Color.BLACK);pointer.setBackground(dot);
+        pointer.setClickable(false);pointer.setFocusable(false);
+        root.addView(pointer,new FrameLayout.LayoutParams(20,20));
+        px=root.getWidth()/2;py=root.getHeight()/2;movePointer(0,0);
+        Toast.makeText(this,"Setas movem • OK clica • Voltar desliga o ponteiro",Toast.LENGTH_SHORT).show();
+    }
+    private void movePointer(int dx,int dy){
+        px=Math.max(1,Math.min(root.getWidth()-2,px+dx));
+        py=Math.max(1,Math.min(root.getHeight()-2,py+dy));
+        pointer.setX(px-10);pointer.setY(py-10);
+        View target=custom!=null?fullScreen:web;
+        long now=SystemClock.uptimeMillis();
+        MotionEvent hover=MotionEvent.obtain(now,now,MotionEvent.ACTION_HOVER_MOVE,px,py,0);
+        hover.setSource(android.view.InputDevice.SOURCE_MOUSE);
+        target.dispatchGenericMotionEvent(hover);hover.recycle();
+    }
+    private boolean pointerKey(KeyEvent e){
+        int k=e.getKeyCode();
+        boolean left=k==KeyEvent.KEYCODE_DPAD_LEFT,right=k==KeyEvent.KEYCODE_DPAD_RIGHT,
+            up=k==KeyEvent.KEYCODE_DPAD_UP,down=k==KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean click=k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if(!left&&!right&&!up&&!down&&!click)return false;
+        if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;
+        if(click){
+            if(e.getRepeatCount()!=0)return true;
+            View target=custom!=null?fullScreen:web;
+            long now=SystemClock.uptimeMillis();
+            for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+                MotionEvent tap=MotionEvent.obtain(now,SystemClock.uptimeMillis(),action,px,py,0);
+                tap.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                target.dispatchTouchEvent(tap);tap.recycle();
+            }
+        }else{
+            int step=e.getRepeatCount()>8?Math.max(24,root.getWidth()/38):Math.max(6,root.getWidth()/160);
+            movePointer(left?-step:right?step:0,up?-step:down?step:0);
+        }
+        return true;
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(web==null)return super.dispatchKeyEvent(e);
         int key=e.getKeyCode();
-        if(key==KeyEvent.KEYCODE_MENU&&e.getAction()==KeyEvent.ACTION_UP){showTools();return true;}
+        if(key==KeyEvent.KEYCODE_MENU){
+            if(e.getAction()==KeyEvent.ACTION_UP){
+                if(pointer!=null)stopPointer();else showTools();
+            }
+            return true;
+        }
+        if(pointer!=null&&pointerKey(e))return true;
         if(custom==null&&web.hasFocus()&&errorPanel.getVisibility()!=View.VISIBLE){
             if(key==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
                 web.evaluateJavascript("window.__webtvPlayPause&&window.__webtvPlayPause()",null);return true;
@@ -179,6 +234,7 @@ public final class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
     @Override public void onBackPressed(){
+        if(pointer!=null){stopPointer();return;}
         if(custom!=null){exitFull();return;}
         if(errorPanel.getVisibility()==View.VISIBLE){errorPanel.setVisibility(View.GONE);goHome();return;}
         if(backBusy)return;
@@ -194,10 +250,25 @@ public final class MainActivity extends Activity {
     private void goHome(){authAllowed=false;web.loadUrl(WebPolicy.HOME);web.requestFocus();}
     private void showTools(){
         String measured=total<0?"Medindo…":String.format(new Locale("pt","BR"),"%.1f MB de 70 MB%s",total/(1024f*1024f),estimated?" (estimativa)":"");
-        new AlertDialog.Builder(this).setTitle("SeeYou Web • controles")
+        LinearLayout controls=new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        Button cursor=new Button(this),screen=new Button(this);
+        cursor.setText("Ponteiro");screen.setText("Tela cheia");
+        controls.addView(cursor,new LinearLayout.LayoutParams(0,-2,1));
+        controls.addView(screen,new LinearLayout.LayoutParams(0,-2,1));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("SeeYou Web • controles").setView(controls)
             .setMessage("Armazenamento: "+measured+"\nPublicidade e redirecionamentos bloqueados: "+blocked.get()+"\n\n"+filters.status()+"\n\nLimpeza automática apenas do cache; sessões e preferências preservadas.")
             .setPositiveButton("Limpar cache",(d,w)->{cleanupPending=true;maybeClean();Toast.makeText(this,"Limpeza no próximo momento sem reprodução",Toast.LENGTH_SHORT).show();})
-            .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Atualizações",(d,w)->tv.updates.Updates.central(this)).show();
+            .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Atualizações",(d,w)->tv.updates.Updates.central(this)).create();
+        cursor.setOnClickListener(v->{dialog.dismiss();togglePointer();});
+        screen.setOnClickListener(v->{
+            dialog.dismiss();
+            if(custom!=null){exitFull();return;}
+            web.evaluateJavascript("window.__webtvScreen && window.__webtvScreen()",result->{
+                if(!"true".equals(result))Toast.makeText(this,"Abra um vídeo primeiro",Toast.LENGTH_SHORT).show();
+            });
+        });
+        dialog.show();cursor.requestFocus();
     }
     private void scan(){
         if(closed||scanning)return;scanning=true;storageWorker.execute(()->{

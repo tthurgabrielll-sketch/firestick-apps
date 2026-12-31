@@ -1,4 +1,4 @@
-# SeeYou Web TV 1.0.0 (independente)
+# SeeYou Web TV 1.3.0 (independente)
 Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/ ao vivo, sem baixar ou replicar o catálogo, sem redesenhar a interface da página, sem copiar logotipo e sem integrar fontes de mídia. Use apenas conteúdos cujo acesso esteja autorizado.
 
 ## Fire TV
@@ -9,7 +9,9 @@ Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/
 - O filtro local bloqueia redes reconhecidas, pop-ups, esquemas perigosos e saídas do site. Listas comunitárias HaGeZi Multi NORMAL e Pop-Up Ads são atualizadas em segundo plano; mídia identificada na lista geral não é liberada se também estiver na lista estrita ou for marcada como anúncio. Alguns anúncios podem escapar, e pop-ups de autenticação/players externos podem não funcionar.
 - Cookie e DOM storage locais, sem exportar dados; cache padrão, sem downloads. Medição de APK + dados privados a cada 25 s, pelo sistema quando disponível; fallback por arquivos. Ao atingir 70 MiB limpa o cache num momento seguro, preservando cookies, DOM storage, login e preferências. Não é uma quota rígida do Android. Uma transmissão ativa, dados persistentes ou estimativas podem ultrapassar o limite temporariamente.
 - Nenhuma dependência nativa específica de arquitetura; APK para Fire OS baseado em Android (não Vega OS). API 22+.
-- A assinatura usa os segredos FIRETV_* já configurados, quando presentes, ou uma chave provisória criada apenas durante a compilação. Chaves diferentes exigem reinstalação.
+- Assine apenas com o certificado da Central Fire TV 2.
+- Filmes e episódios entram em tela cheia quando o player é detectado após a escolha. Menu → Tela cheia alterna o modo manual. Menu → Ponteiro permite mover com as setas e clicar com OK, inclusive em players externos. Voltar desliga o ponteiro.
+- Na grade ao vivo a navegação considera as linhas vizinhas e os controles visíveis, inclusive em listas com botões internos.
 
 ## Testes
 `javac -d /tmp/t app/src/main/java/br/com/seeyou/webtv/{Protection,RemoteRuleSet,CommunityIndex,MediaRequestPolicy,WebPolicy,StoragePolicy}.java tests/WebPolicyTest.java`

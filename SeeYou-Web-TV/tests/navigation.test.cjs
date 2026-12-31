@@ -78,6 +78,34 @@ async function run(){
  })()`);
  assert.equal(guide[0],'ch30');assert.ok(['ch31','ch32'].includes(guide[1]));
  assert.equal(guide[2],guide[1]);assert.ok(guide[3]<=1);assert.ok(guide[4]);passed+=5;
+ const extra=await evaluate(`(async()=>{
+   const frame=()=>new Promise(requestAnimationFrame);
+   const press=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+   document.body.innerHTML='<main class="overflow-y-auto" style="height:400px;overflow:auto"><section>'+
+     Array.from({length:2500},(_,i)=>'<div role="button" class="group" tabindex="0" style="height:70px" id="nested'+i+'"><button>Guia</button></div>').join('')+'</section></main>';
+   await frame();
+   document.querySelector('.group button').focus();
+   let reads=0;const old=Element.prototype.getBoundingClientRect;
+   Element.prototype.getBoundingClientRect=function(){reads++;return old.call(this)};
+   press('ArrowDown');const nested=document.activeElement.id;
+   press('ArrowRight');const bounded=reads<200;
+   Element.prototype.getBoundingClientRect=old;
+   window.fixtureRoute='/movie';
+   document.body.innerHTML='<button id="audio">Dublado</button><div data-player style="width:560px;height:300px"><video style="width:560px;height:280px"></video><button>Configurações</button></div>';
+   await frame();
+   const audio=document.getElementById('audio');audio.focus();audio.click();
+   const video=document.querySelector('video');
+   video.dispatchEvent(new Event('playing'));await frame();
+   const full=document.querySelector('[data-tv-screen]')?.clientWidth===innerWidth;
+   const back=window.__webtvBack()&&document.activeElement===audio;
+   audio.click();
+   document.querySelector('[data-player]').innerHTML='<iframe src="about:blank#movie" style="width:550px;height:280px"></iframe>';
+   await frame();await frame();
+   const embedded=!!document.querySelector('[data-tv-screen]');
+   window.__webtvBack();
+   return [nested,bounded,full,back,embedded,!document.querySelector('[data-tv-screen]')];
+ })()`);
+ assert.deepEqual(extra,['nested1',true,true,true,true,true]);passed+=6;
  console.log('PASS '+passed+' real Chromium keyboard, scroll, modal, ad and idle checks');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{if(chrome)chrome.kill('SIGKILL');fs.rmSync(dir,{recursive:true,force:true});});
