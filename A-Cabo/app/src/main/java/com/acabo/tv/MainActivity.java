@@ -117,6 +117,7 @@ public final class MainActivity extends Activity {
     Hub hub;
     boolean syncing,notified;
     final ExecutorService updates=Executors.newSingleThreadExecutor();
+    boolean resync;
     void sync(boolean manual){
         if(syncing){if(manual)Toast.makeText(this,"Verificando…",0).show();return;}
         syncing=true;
@@ -125,7 +126,9 @@ public final class MainActivity extends Activity {
             boolean changed=hub.refresh(manual);
             ui.post(()->{if(!destroyed&&(manual||changed)){load(selectedPath,manual);if(manual)fetchPaths(true);}});
             boolean ready=hub.check(manual);
-            ui.post(()->{syncing=false;if(destroyed||background)return;
+            ui.post(()->{syncing=false;if(destroyed)return;
+                if(resync){resync=false;sync(true);return;}
+                if(background)return;
                 if(ready&&!full&&!notified){notified=true;central();}
                 else if(manual)Toast.makeText(this,(hub.prefs.getBoolean("offline",false)?"Central offline • ":"Central v"+hub.prefs.getInt("rev",0)+" • ")+hub.prefs.getString("app",""),1).show();
             });
@@ -136,9 +139,11 @@ public final class MainActivity extends Activity {
         long checked=h.getLong("checked",0);
         String time=checked==0?"Ainda sem sincronização":android.text.format.DateFormat.format("dd/MM HH:mm",checked).toString();
         AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("A Cabo   /   Central")
-          .setMessage("Aplicativo 1.4.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
-          .setNegativeButton("Fechar",null).setNeutralButton("Atualizar agora",(d,w)->sync(true));
-        if(hub.apk().exists())box.setPositiveButton("Instalar",(d,w)->updates.execute(()->{
+          .setMessage("Aplicativo 1.5.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
+          .setNegativeButton("GitHub",(d,w)->tv.updates.Sources.edit(this,()->{
+              if(syncing)resync=true;else sync(true);
+          })).setNeutralButton("Atualizar agora",(d,w)->sync(true));
+        if(!syncing&&hub.apk().exists())box.setPositiveButton("Instalar",(d,w)->updates.execute(()->{
             boolean ok=hub.ready();ui.post(()->{if(!destroyed&&!background){if(ok)hub.install(this);else sync(true);}});
         }));
         box.show();
