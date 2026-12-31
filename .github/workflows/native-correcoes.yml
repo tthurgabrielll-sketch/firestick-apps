@@ -1,8 +1,8 @@
-name: Internet e SeeYou — correções e testes Android TV
+name: SeeYou — correções e testes Android TV
 on:
   push:
     branches: [firetv-correcoes-0.9.0]
-    paths: ['Radio-Internet/**','TV-SeeYou/**','.github/workflows/native-correcoes.yml']
+    paths: ['TV-SeeYou/**','.github/workflows/native-correcoes.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,18 +23,14 @@ jobs:
         with:
           cmdline-tools-version: '11076708'
           packages: 'platform-tools'
-      - name: Test redirect policy and browser syntax
+      - name: Test navigation syntax
         run: |
           mkdir -p /tmp/firetv-check
-          javac -d /tmp/firetv-check Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
-          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
           node --check TV-SeeYou/tv/assets/navigation.js
-          node --check Radio-Internet/internet/assets/page-shields.js
       - name: Tests in real Chromium
         run: |
           npm install --no-save --no-package-lock playwright@1.55.0
           npx playwright install --with-deps chromium
-          node Radio-Internet/tests/page-shield-browser.js
           CHROME_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')" node TV-SeeYou/tests/navigation-browser.js
       - name: Install Android TV emulator and build tools
         shell: bash
@@ -150,50 +146,4 @@ jobs:
         with:
           name: tv-unsigned-for-signing
           path: TV-SeeYou/tv/build/outputs/apk/release/tv-release-unsigned.apk
-          if-no-files-found: error
-  internet:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: StevenBlack/hosts
-          ref: 0097ddebeced34b7fbd7bebf014116606ad800b8
-          path: filter-source
-          persist-credentials: false
-          sparse-checkout: |
-            hosts
-            license.txt
-          sparse-checkout-cone-mode: false
-      - run: python3 Radio-Internet/tools/import-hosts.py filter-source Radio-Internet/internet/assets
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - uses: android-actions/setup-android@v4
-        with:
-          cmdline-tools-version: '11076708'
-          packages: 'platform-tools'
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Check redirect policy and real Chromium popup tests
-        run: |
-          mkdir -p /tmp/firetv-check
-          javac -d /tmp/firetv-check Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/internet/src/com/firetv/internet/NavigationGuard.java Radio-Internet/tests/ShieldCheck.java
-          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
-          npm install --no-save --no-package-lock playwright@1.55.0
-          npx playwright install --with-deps chromium
-          node Radio-Internet/tests/page-shield-browser.js
-      - name: Compile Internet after protection checks
-        working-directory: Radio-Internet
-        run: gradle --no-daemon :internet:assembleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: internet-unsigned-for-signing
-          path: Radio-Internet/internet/build/outputs/apk/release/internet-release-unsigned.apk
           if-no-files-found: error
