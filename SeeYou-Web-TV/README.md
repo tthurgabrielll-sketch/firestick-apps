@@ -1,4 +1,7 @@
-# SeeYou Web TV 1.4.0 (independente)
+# SeeYou Web TV 1.5.0 (independente)
+
+Ícone e banner PNG 16×9, rotas adicionais para a grade, navegação por linhas e tratamento de prévias curtas. Execute `node tests/isolated.cjs` para simular o controle e os eventos de vídeo. Validação em Fire TV pendente.
+
 Cliente WebView **não oficial** para Android/Fire OS. Abre https://seeyou.tube/ ao vivo, sem baixar ou replicar o catálogo, sem redesenhar a interface da página, sem copiar logotipo e sem integrar fontes de mídia. Use apenas conteúdos cujo acesso esteja autorizado.
 
 ## Fire TV

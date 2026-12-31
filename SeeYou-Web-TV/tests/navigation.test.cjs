@@ -4,7 +4,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'webtv-'));const fixture=path.joi
 const read=n=>fs.readFileSync(path.join(__dirname,'../app/src/main/assets',n),'utf8').replace(/<\/script/gi,'<\\/script');
 fs.writeFileSync(fixture,`<!doctype html><html><head><meta charset=utf-8><style>
 body{margin:0;background:#172134;color:white;font:20px sans-serif}header{position:sticky;top:0;background:#132035;z-index:3;padding:10px}nav{display:flex;gap:14px}button{border:0;background:#2b5279;color:white;padding:12px;font-size:18px}main{padding:20px}section{margin-bottom:26px}h2{margin:12px 0}.rail{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;width:100%;padding:6px}.card{flex:0 0 220px;height:110px}.lower .card{height:110px}#ad{background:orange}#dialog{position:fixed;inset:80px 100px;background:#202b3b;z-index:6;padding:30px}#dialog[hidden]{display:none}
-</style><script>${read('tv-navigation.js').replace('test(location.pathname)',"test(window.fixtureRoute||location.pathname)")}</script><script>${read('ad-cosmetic.js')}</script></head>
+</style><script>${read('tv-navigation.js')}</script><script>${read('ad-cosmetic.js')}</script></head>
 <body><header><nav><button id="home">Início</button><button id="series">Séries</button><button id="movies">Filmes</button><button id="search">Buscar</button></nav></header>
 <main><section><h2 class="text-base" style="font-size:16px">Catálogo de teste</h2><div id="row" class="rail">${Array.from({length:14},(_,i)=>'<button class="card" id="card'+i+'">Cartão '+i+'</button>').join('')}</div></section>
 <section class="lower"><h2>Próxima fileira</h2><div class="rail" id="second">${Array.from({length:8},(_,i)=>'<button class="card" id="lower'+i+'">Item '+i+'</button>').join('')}</div></section>
@@ -57,7 +57,7 @@ async function run(){
  assert.equal(await evaluate('getComputedStyle(document.getElementById("meta")).fontSize'),'14px');passed++;
  assert.equal(await evaluate('getComputedStyle(document.getElementById("label")).fontSize'),'12px');passed++;
  const guide=await evaluate(`(async()=>{
-   window.fixtureRoute='/live';
+   location.hash='/live';
    document.body.innerHTML='<div class="overflow-y-auto" style="height:420px;overflow-y:auto">'+
      Array.from({length:1500},(_,i)=>'<div role="button" class="group" tabindex="0" style="height:76px" id="ch'+i+'">'+i+'</div>').join('')+'</div>';
    await new Promise(requestAnimationFrame);
@@ -90,7 +90,7 @@ async function run(){
    press('ArrowDown');const nested=document.activeElement.id;
    press('ArrowRight');const bounded=reads<200;
    Element.prototype.getBoundingClientRect=old;
-   window.fixtureRoute='/movie';
+   location.hash='/movie';
    document.body.innerHTML='<button id="start">Assistir</button><button id="audio">Dublado</button><div data-player style="width:560px;height:300px"><video style="width:560px;height:280px"></video><button>Configurações</button></div>';
    await frame();
    const audio=document.getElementById('audio');audio.focus();audio.click();
@@ -111,7 +111,7 @@ async function run(){
  const check=await evaluate(`(async()=>{
    const tick=()=>new Promise(requestAnimationFrame);
    const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
-   window.fixtureRoute='/live';
+   location.hash='/live';
    document.body.innerHTML='<nav><button>Ao vivo</button></nav><div style="display:flex"><aside class="overflow-y-auto" style="overflow:auto;height:240px;width:260px"><button class="text-left" id="c1">Filmes</button><button class="text-left" id="c2">Esportes</button></aside><div class="overflow-y-auto" style="height:240px;overflow:auto;flex:1">'+
      Array.from({length:55},(_,i)=>'<div role="button" class="group" tabindex="0" style="height:68px" id="r'+i+'">Canal '+i+'</div>').join('')+'</div></div>';
    let clicks=0;
@@ -130,7 +130,7 @@ async function run(){
    for(let i=0;i<20;i++)key('ArrowDown');
    key('ArrowLeft');const cat=document.activeElement.id;
    key('ArrowRight');const row=document.activeElement.id;
-   window.fixtureRoute='/explore';
+   location.hash='/explore';
    document.body.innerHTML='<button id="card">Filme</button>';
    await tick();document.querySelector('#card').focus();
    const dlg=document.createElement('div');dlg.setAttribute('role','dialog');

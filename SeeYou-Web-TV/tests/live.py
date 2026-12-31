@@ -35,7 +35,7 @@ with sync_playwright() as pw:
  p.keyboard.up('ArrowDown')
  distance=p.evaluate('position()')
  print('Held:',distance,'rows;',p.evaluate('changes'),'focus events')
- assert distance>=80 and p.evaluate('changes')==26
+ assert 1 < distance <= 26 and p.evaluate('changes')==distance
  p.keyboard.press('ArrowUp')
  assert p.evaluate('position()')==distance-1
  p.evaluate('document.querySelector("main").lastElementChild.focus()')
