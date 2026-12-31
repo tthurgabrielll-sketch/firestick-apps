@@ -51,3 +51,27 @@ jobs:
           git add apk/A-Cabo.apk
           git diff --cached --quiet || git commit -m 'Publish A Cabo APK'
           git push origin HEAD:a-cabo
+  startup:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: A-Cabo-APK
+      - run: sudo setfacl -m u:$(whoami):rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          arch: x86_64
+          script: |
+            adb install A-Cabo.apk
+            adb shell am start -W -n com.acabo.tv/.MainActivity
+            sleep 15
+            adb shell pidof com.acabo.tv
+            adb shell input keyevent 23
+            sleep 12
+            adb shell dumpsys activity activities | grep 'mResumedActivity.*com.acabo.tv'
+            adb logcat -b crash -d
