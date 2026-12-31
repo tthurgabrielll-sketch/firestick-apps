@@ -28,7 +28,9 @@ public final class MainActivity extends Activity {
     private RemoteFilterStore filters;
     private final AtomicLong blocked=new AtomicLong();
     private String navJs="",adJs="",lastSafe=WebPolicy.HOME;
-    private boolean liveOnly;
+    private boolean liveOnly,touchDevice,serviceWorkerInstalled;
+    private Button mobileMenu;
+    private static final String TAG="SeeYouStartup";
     private boolean early,loading=true,closed,scanning,pressure,cleanupPending,checkingMedia,backBusy,started;
     private long errorEpoch=0,menuDown=0;
     private final Runnable releaseBack=()->backBusy=false;
@@ -36,24 +38,67 @@ public final class MainActivity extends Activity {
     private long total=-1,cache=-1,lastClean=-1;
     private boolean estimated=true;
     private final Runnable storageTick=new Runnable(){public void run(){if(!started||closed)return;scan();handler.postDelayed(this,25000);}};
-    private final Runnable finishLoading=()->{if(!closed&&loading){web.stopLoading();showError("O carregamento demorou demais. Tente novamente.");}};
+    private final Runnable finishLoading=()->{if(!closed&&loading&&web!=null){web.stopLoading();showError("O carregamento demorou demais. Tente novamente.");}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         liveOnly="br.com.seeyou.aovivo".equals(getPackageName());
-        tv.updates.Updates.start(this);
+        android.content.pm.PackageManager pm=getPackageManager();
+        int mode=getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
+        touchDevice=pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+            && !pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+            && mode!=android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
-        filters=new RemoteFilterStore(getApplicationContext());
-        navJs=(liveOnly?"window.__seeyouLiveOnly=true;\n":"")+asset("tv-navigation.js");adJs=asset("ad-cosmetic.js");
-        web=new WebView(this);web.setBackgroundColor(Color.BLACK);web.setFocusable(true);web.setFocusableInTouchMode(true);
-        root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
-        FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP);root.addView(progress,pp);
-        buildError();configure();immersive();
-        navigate(homeUrl());
-        // Load cached rules asynchronously, then update without blocking first render.
-        handler.postDelayed(()->{if(!closed)filters.refresh(false);},liveOnly?5000:1200);
+        root.addView(progress,new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP));
+        buildError();
+        if(touchDevice){
+            mobileMenu=new Button(this);mobileMenu.setText("⋮");mobileMenu.setTextSize(22);
+            mobileMenu.setContentDescription("Controles e atualizações");
+            mobileMenu.setTextColor(Color.WHITE);mobileMenu.setBackgroundColor(0xcc18293a);
+            FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.TOP|Gravity.END);
+            mp.setMargins(0,dp(6),dp(6),0);root.addView(mobileMenu,mp);
+            mobileMenu.setOnClickListener(v->{if(web==null||errorPanel.getVisibility()==View.VISIBLE)tv.updates.Updates.central(this);else showTools();});
+        }
+        try{tv.updates.Updates.start(this);}catch(RuntimeException|LinkageError ex){android.util.Log.e(TAG,"Updater initialization",ex);}
+        immersive();
+        startWeb();
+    }
+    private void startWeb(){
+        if(closed||web!=null)return;
+        try{
+            if(filters==null)filters=new RemoteFilterStore(getApplicationContext());
+            navJs=(liveOnly?"window.__seeyouLiveOnly=true;\n":"")
+                +(touchDevice?"window.__seeyouTouchDevice=true;\n":"")+asset("tv-navigation.js");
+            adJs=asset("ad-cosmetic.js");
+            early=false;
+            web=new WebView(this);
+            web.setBackgroundColor(Color.BLACK);web.setFocusable(true);web.setFocusableInTouchMode(true);
+            root.addView(web,0,new FrameLayout.LayoutParams(-1,-1));
+            configure();
+            navigate(homeUrl());
+            // Avoid concurrent WebView initialization, remote filters and storage work on phones.
+            handler.postDelayed(()->{if(!closed&&web!=null&&filters!=null)filters.refresh(false);},touchDevice?12000:liveOnly?5000:1200);
+            android.util.Log.i(TAG,"WebView initialized; touch="+touchDevice);
+        }catch(RuntimeException|LinkageError ex){
+            android.util.Log.e(TAG,"WebView initialization failed",ex);
+            discardWeb();
+            showError("Não foi possível iniciar o Android System WebView. Atualize o WebView ou o Chrome e tente novamente. A Central continua disponível.");
+        }
+    }
+    private void discardWeb(){
+        handler.removeCallbacks(finishLoading);
+        if(custom!=null){if(fullScreen!=null){fullScreen.removeAllViews();root.removeView(fullScreen);}custom=null;customCallback=null;fullScreen=null;}
+        stopPointer();
+        if(web!=null){WebView old=web;web=null;root.removeView(old);
+            try{old.destroy();}catch(RuntimeException|LinkageError ex){android.util.Log.w(TAG,"WebView cleanup",ex);}}
+        early=false;checkingMedia=false;backBusy=false;
+        if(mobileMenu!=null)mobileMenu.setVisibility(View.VISIBLE);
+    }
+    private void retryWeb(boolean home){
+        if(home){getPreferences(MODE_PRIVATE).edit().remove("live_url").apply();lastSafe=WebPolicy.HOME;}
+        if(web==null)startWeb();else navigate(home?WebPolicy.HOME:lastSafe);
     }
     private int dp(int n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
     private String asset(String name){try(InputStream in=getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -65,11 +110,14 @@ public final class MainActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
     private void buildError(){
         errorPanel=new LinearLayout(this);errorPanel.setOrientation(LinearLayout.VERTICAL);errorPanel.setGravity(Gravity.CENTER);errorPanel.setPadding(dp(32),dp(24),dp(32),dp(24));errorPanel.setBackgroundColor(Color.rgb(9,13,22));errorPanel.setVisibility(View.GONE);
-        TextView title=new TextView(this);title.setText("Não foi possível conectar");title.setTextSize(28);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);errorPanel.addView(title);
+        TextView title=new TextView(this);title.setText("Não foi possível abrir a TV");title.setTextSize(28);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);errorPanel.addView(title);
         errorText=new TextView(this);errorText.setTextColor(0xffc1d1e0);errorText.setTextSize(16);errorText.setGravity(Gravity.CENTER);errorText.setPadding(0,dp(10),0,dp(20));errorPanel.addView(errorText);
-        Button retry=new Button(this);retry.setText("Tentar novamente");retry.setFocusableInTouchMode(true);styleRecoveryButton(retry);retry.setId(View.generateViewId());retry.setOnClickListener(v->navigate(lastSafe));errorPanel.addView(retry);
-        Button home=new Button(this);home.setText(liveOnly?"Voltar ao Ao Vivo":"Voltar ao início");home.setFocusableInTouchMode(true);styleRecoveryButton(home);home.setId(View.generateViewId());home.setOnClickListener(v->goHome());errorPanel.addView(home);
-        retry.setNextFocusDownId(home.getId());home.setNextFocusUpId(retry.getId());
+        Button retry=new Button(this);retry.setText("Tentar novamente");retry.setFocusableInTouchMode(true);styleRecoveryButton(retry);retry.setId(View.generateViewId());retry.setOnClickListener(v->retryWeb(false));errorPanel.addView(retry);
+        Button home=new Button(this);home.setText(liveOnly?"Voltar ao Ao Vivo":"Voltar ao início");home.setFocusableInTouchMode(true);styleRecoveryButton(home);home.setId(View.generateViewId());home.setOnClickListener(v->retryWeb(true));errorPanel.addView(home);
+        Button updates=new Button(this);updates.setText("Atualizações");updates.setId(View.generateViewId());updates.setFocusableInTouchMode(true);styleRecoveryButton(updates);updates.setOnClickListener(v->tv.updates.Updates.central(this));errorPanel.addView(updates);
+        retry.setNextFocusDownId(home.getId());home.setNextFocusUpId(retry.getId());home.setNextFocusDownId(updates.getId());updates.setNextFocusUpId(home.getId());
+        if(touchDevice){errorPanel.setPadding(dp(18),dp(8),dp(18),dp(8));title.setTextSize(20);errorText.setTextSize(14);
+            for(Button b:new Button[]{retry,home,updates}){b.setTextSize(14);b.setMinimumHeight(dp(40));b.setPadding(dp(12),dp(4),dp(12),dp(4));}}
         root.addView(errorPanel,new FrameLayout.LayoutParams(-1,-1));errorPanel.setTag(retry);
     }
     private void styleRecoveryButton(Button b){
@@ -89,8 +137,8 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(finishLoading);handler.postDelayed(finishLoading,30000);web.loadUrl(url);
     }
     private void showError(String reason){
-        if(closed||web==null)return;stopPointer();errorEpoch++;loading=false;handler.removeCallbacks(finishLoading);progress.setVisibility(View.GONE);
-        web.clearFocus();web.setFocusable(false);web.setVisibility(View.INVISIBLE);errorText.setText(reason);errorPanel.setVisibility(View.VISIBLE);
+        if(closed)return;stopPointer();errorEpoch++;loading=false;handler.removeCallbacks(finishLoading);progress.setVisibility(View.GONE);
+        if(web!=null){web.clearFocus();web.setFocusable(false);web.setVisibility(View.INVISIBLE);}errorText.setText(reason);errorPanel.setVisibility(View.VISIBLE);
         View retry=(View)errorPanel.getTag();retry.requestFocus();errorPanel.post(()->{if(!closed&&errorPanel.getVisibility()==View.VISIBLE)retry.requestFocus();});
     }
     private void inspectBlank(long epoch){
@@ -125,19 +173,25 @@ public final class MainActivity extends Activity {
         s.setSupportMultipleWindows(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setTextZoom(100);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setSupportZoom(false);s.setDisplayZoomControls(false);
         // Keep actual WebView version and Android in UA, remove only the Mobile form-factor token.
-        s.setUserAgentString(s.getUserAgentString().replace(" Mobile",""));
+        if(!touchDevice)s.setUserAgentString(s.getUserAgentString().replace(" Mobile",""));
         if(Build.VERSION.SDK_INT>=23)s.setOffscreenPreRaster(false);
-        if(Build.VERSION.SDK_INT>=26){s.setSafeBrowsingEnabled(true);web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND,true);}
+        if(Build.VERSION.SDK_INT>=26){try{s.setSafeBrowsingEnabled(true);if(!touchDevice)web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND,true);}catch(RuntimeException|LinkageError ex){android.util.Log.w(TAG,"Optional WebView settings unavailable",ex);}}
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         Set<String> origins=new HashSet<>(Arrays.asList("https://seeyou.tube","https://*.seeyou.tube"));
-        if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
-            try{WebViewCompat.addDocumentStartJavaScript(web,navJs+"\n"+adJs,origins);early=true;}catch(RuntimeException ignored){}
-        }
-        if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
-            try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
-                @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){return inspect(r);}
-            });}catch(RuntimeException ignored){}
-        }
+        // Optional Chromium extensions may not be present in every vendor WebView.
+        // Touch mode uses the normal onPageFinished injection path.
+        try{
+            if(!touchDevice&&WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+                WebViewCompat.addDocumentStartJavaScript(web,navJs+"\n"+adJs,origins);early=true;
+            }
+        }catch(RuntimeException|LinkageError ex){android.util.Log.w(TAG,"Document-start extension unavailable",ex);}
+        try{
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
+                ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
+                    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){return inspect(r);}
+                });serviceWorkerInstalled=true;
+            }
+        }catch(RuntimeException|LinkageError ex){android.util.Log.w(TAG,"Service-worker extension unavailable",ex);}
         web.setDownloadListener((u,a,c,m,n)->Toast.makeText(this,"Downloads desativados neste app",Toast.LENGTH_SHORT).show());
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){
@@ -153,6 +207,7 @@ public final class MainActivity extends Activity {
                 return WebPolicy.shouldBlock(u,"GET",Collections.emptyMap(),match)?reject():null;
             }
             @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap f){
+                if(closed||web!=v)return;
                 if(!WebPolicy.firstParty(u)&&!(authAllowed&&WebPolicy.googleLogin(u))){v.stopLoading();return;}
                 if(WebPolicy.firstParty(u))lastSafe=u;
                 rememberLive(u);
@@ -160,7 +215,7 @@ public final class MainActivity extends Activity {
                 handler.removeCallbacks(finishLoading);handler.postDelayed(finishLoading,30000);
             }
             @Override public void onPageFinished(WebView v,String u){
-                if(closed)return;rememberLive(u);loading=false;progress.setVisibility(View.GONE);handler.removeCallbacks(finishLoading);
+                if(closed||web!=v)return;rememberLive(u);loading=false;progress.setVisibility(View.GONE);handler.removeCallbacks(finishLoading);
                 if(WebPolicy.firstParty(u)&&errorPanel.getVisibility()!=View.VISIBLE){if(!early)v.evaluateJavascript(navJs+"\n"+adJs,null);v.requestFocus();final long epoch=errorEpoch;handler.postDelayed(()->inspectBlank(epoch),10000);}
                 scan();maybeClean();
             }
@@ -174,7 +229,12 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){
                 // Recover safely rather than leaving a black screen after renderer memory pressure.
-                if(Build.VERSION.SDK_INT>=26){handler.post(()->{if(!closed&&web==v){root.removeView(v);v.destroy();web=null;recreate();}});return true;}return false;
+                if(Build.VERSION.SDK_INT>=26){
+                    // The dead view must be detached immediately, before returning true.
+                    if(web==v){android.util.Log.e(TAG,"Renderer gone; crashed="+d.didCrash());discardWeb();
+                        showError("O componente de reprodução foi encerrado. Tente novamente ou verifique o Android System WebView.");}
+                    return true;
+                }return false;
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
@@ -186,7 +246,7 @@ public final class MainActivity extends Activity {
                 if(custom!=null){callback.onCustomViewHidden();return;}
                 stopPointer();custom=view;customCallback=callback;fullScreen=new FrameLayout(MainActivity.this);fullScreen.setBackgroundColor(Color.BLACK);
                 fullScreen.addView(view,new FrameLayout.LayoutParams(-1,-1));root.addView(fullScreen,new FrameLayout.LayoutParams(-1,-1));
-                web.setVisibility(View.INVISIBLE);fullScreen.setFocusableInTouchMode(true);view.requestFocus();immersive();
+                web.setVisibility(View.INVISIBLE);if(mobileMenu!=null)mobileMenu.setVisibility(View.GONE);fullScreen.setFocusableInTouchMode(true);view.requestFocus();immersive();
             }
             @Override public void onHideCustomView(){exitFull();}
         });
@@ -196,7 +256,7 @@ public final class MainActivity extends Activity {
         stopPointer();
         if(fullScreen!=null){fullScreen.removeAllViews();root.removeView(fullScreen);}
         WebChromeClient.CustomViewCallback cb=customCallback;custom=null;customCallback=null;fullScreen=null;
-        web.setVisibility(View.VISIBLE);web.requestFocus();immersive();if(cb!=null)cb.onCustomViewHidden();maybeClean();
+        if(web!=null){web.setVisibility(View.VISIBLE);web.requestFocus();}if(mobileMenu!=null)mobileMenu.setVisibility(View.VISIBLE);immersive();if(cb!=null)cb.onCustomViewHidden();maybeClean();
     }
     private View pointer;
     private int px,py;
@@ -288,7 +348,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){
         if(pointer!=null){stopPointer();return;}
         if(custom!=null){exitFull();return;}
-        if(errorPanel.getVisibility()==View.VISIBLE){confirmExit();return;}
+        if(web==null||errorPanel.getVisibility()==View.VISIBLE){confirmExit();return;}
         if(backBusy)return;
         View focus=getCurrentFocus();if(focus!=null&&focus!=web){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);}
         backBusy=true;handler.removeCallbacks(releaseBack);handler.postDelayed(releaseBack,1800);
@@ -324,7 +384,7 @@ public final class MainActivity extends Activity {
         dialog.show();cursor.requestFocus();
     }
     private void scan(){
-        if(closed||scanning)return;scanning=true;storageWorker.execute(()->{
+        if(closed||scanning||web==null)return;scanning=true;storageWorker.execute(()->{
             StorageSupervisor.Snapshot s=StorageSupervisor.measure(getApplicationContext());
             handler.post(()->{
                 scanning=false;if(closed)return;total=s.totalBytes;cache=s.cacheBytes;estimated=s.estimated;
@@ -353,10 +413,10 @@ public final class MainActivity extends Activity {
         handler.postDelayed(()->{if(!closed)scan();},3000);
     }
     @Override protected void onStart(){super.onStart();started=true;handler.removeCallbacks(storageTick);handler.post(storageTick);}
-    @Override protected void onResume(){super.onResume();if(web!=null){web.onResume();if(!pressure)web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);}immersive();handler.postDelayed(()->{if(!closed&&filters!=null)filters.refresh(false);},1500);}
-    @Override protected void onPause(){if(web!=null){web.onPause();CookieManager.getInstance().flush();}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(web!=null){try{web.onResume();if(!pressure)web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);}catch(RuntimeException|LinkageError ex){android.util.Log.e(TAG,"WebView resume",ex);discardWeb();showError("Não foi possível retomar a reprodução. Tente novamente.");}}immersive();handler.postDelayed(()->{if(!closed&&web!=null&&filters!=null)filters.refresh(false);},touchDevice?15000:1500);}
+    @Override protected void onPause(){if(web!=null){try{web.onPause();CookieManager.getInstance().flush();}catch(RuntimeException|LinkageError ex){android.util.Log.w(TAG,"WebView pause",ex);}}super.onPause();}
     @Override protected void onStop(){if(web!=null)rememberLive(web.getUrl());started=false;handler.removeCallbacks(storageTick);if(custom==null&&cleanupPending&&!loading)clean();super.onStop();}
     @Override protected void onDestroy(){closed=true;handler.removeCallbacksAndMessages(null);if(filters!=null)filters.close();storageWorker.shutdownNow();
-        if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(null);}catch(RuntimeException ignored){}}
-        if(web!=null){root.removeView(web);web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+        if(serviceWorkerInstalled){try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(null);}catch(RuntimeException|LinkageError ignored){}}
+        discardWeb();super.onDestroy();}
 }

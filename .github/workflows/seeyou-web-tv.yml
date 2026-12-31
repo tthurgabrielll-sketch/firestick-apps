@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,6 +68,10 @@ jobs:
           else
             gradle --no-daemon :app:assembleRelease
           fi
+      - name: Android 14 mobile offline launch and recovery
+        if: github.ref_name == 'seeyou-ao-vivo'
+        working-directory: SeeYou-Web-TV
+        run: bash tests/android-startup.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seeyou-unsigned

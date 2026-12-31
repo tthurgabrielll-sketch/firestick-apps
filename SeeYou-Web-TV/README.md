@@ -1,4 +1,6 @@
-# SeeYou 1.7.0 e SeeYou Ao Vivo 1.0.0 (independentes)
+# SeeYou 1.7.0 e SeeYou Ao Vivo 1.0.1 (independentes)
+
+Revisão Ao Vivo 1.0.1: inicialização protegida da WebView e extensões Chromium opcionais; recuperação nativa e acesso à Central em caso de falha do renderizador, sem ciclos de reinício. Celulares com toque mantêm o viewport responsivo e a rolagem nativa, sem foco automático do controle remoto. Menu de atualização por toque e processamento inicial escalonado. A causa exata no dispositivo físico depende do log de falha; testes offline não validam os canais reais.
 
 Revisão 13: seleção de títulos abre o link real para o player quando fornecido pela página; sem URL própria, o painel existente vira uma vista de detalhes em tela inteira, sem iniciar mídia antes da escolha. Séries abrem a lista de episódios pelo controle existente quando disponível. O retorno ao catálogo preserva o título e a rolagem. Ícones RGB opacos quadrados por densidade e banners 16:9 com nome.
 
