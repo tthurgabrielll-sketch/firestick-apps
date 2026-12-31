@@ -33,12 +33,39 @@ jobs:
       - name: Build APK
         working-directory: A-Cabo
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
-      - name: Stage unsigned build for offline signing
+      - name: Preparar APK alinhado para assinatura local
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          zip -j build-only.zip A-Cabo/app/build/outputs/apk/release/app-release-unsigned.apk
-          gh release create "acabo-build-$GITHUB_RUN_ID" build-only.zip --target "$GITHUB_SHA" --prerelease --title "A Cabo - compilação para assinatura" --notes "Arquivo técnico sem assinatura. Para instalar utilize apk/A-Cabo.apk na branch a-cabo."
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 A-Cabo/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          sha256sum aligned.apk
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'github-actions'
+          # Android apksig (Apache 2.0), for the local release signing step.
+          curl -fsSL https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.7.3/apksig-8.7.3.jar -o apksig.jar
+          curl -fsSL https://www.apache.org/licenses/LICENSE-2.0.txt -o apksig-LICENSE.txt
+          sha256sum apksig.jar
+          git add -f aligned.apk apksig.jar apksig-LICENSE.txt
+          git commit -m "Preparar cabo para assinatura local"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/build-cabo-$GITHUB_RUN_ID
+      - name: Conferir cabeçalhos das listas sem abrir canais
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import urllib.request,concurrent.futures
+          def check(pair):
+              i,url=pair
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'A-Cabo/1.0'}),timeout=12) as f:
+                      header=f.read(1024).decode('utf-8-sig','replace').strip()
+                      print(i,f.status,'M3U' if header.startswith('#EXTM3U') else 'JSON' if header.startswith('{') else 'unknown')
+              except Exception as e: print(i,type(e).__name__,getattr(e,'code',0))
+          with concurrent.futures.ThreadPoolExecutor(6) as pool:
+              list(pool.map(check,enumerate(["https://github.com/inspirationlinks/m3u/raw/live/tv.m3u","https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u","https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u","https://iptv-org.github.io/iptv/categories/movies.m3u","https://700sjro44343.vicp.fun/vip/vip/tv.json","https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u"])))
+          PY
+      - run: |
           mkdir -p apk
           cp A-Cabo/app/build/outputs/apk/debug/app-debug.apk apk/A-Cabo.apk
       - uses: actions/upload-artifact@v4

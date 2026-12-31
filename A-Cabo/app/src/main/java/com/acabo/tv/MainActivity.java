@@ -139,7 +139,7 @@ public final class MainActivity extends Activity {
         long checked=h.getLong("checked",0);
         String time=checked==0?"Ainda sem sincronização":android.text.format.DateFormat.format("dd/MM HH:mm",checked).toString();
         AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("A Cabo   /   Central")
-          .setMessage("Aplicativo 1.5.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
+          .setMessage("Aplicativo 1.6.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
           .setNegativeButton("GitHub",(d,w)->tv.updates.Sources.edit(this,()->{
               if(syncing)resync=true;else sync(true);
           })).setNeutralButton("Atualizar agora",(d,w)->sync(true));
@@ -181,6 +181,11 @@ public final class MainActivity extends Activity {
         io.submit(()->{if(g!=generation)return;try{Catalog.Result r=catalog.load(path,force);hub.apply(path,r.channels);ui.post(()->{if(destroyed||g!=generation)return;all=r.channels;settings.edit().putString("loadedPath",path).apply();if(section.equals("channels")){renderGroups();renderChannels();if(!search.hasFocus()&&!full){rows.requestFocus();String last=settings.getString("last:"+path,"");for(int i=0;i<visible.size();i++)if(channelKey(visible.get(i)).equals(last)){rows.setSelection(i);break;}}}status.setText(all.isEmpty()?"Lista vazia • escolha outra em Listas":all.size()+" canais   ·   "+(r.stale?"Usando cópia salva":"OK abre a prévia   ·   OK novamente para tela cheia"));});}catch(Exception e){ui.post(()->{if(destroyed||g!=generation)return;problem(path,"Lista",e.getClass().getSimpleName());status.setText("Lista indisponível • Central → Atualizar agora");});}});
     }
     String nameOf(String path){
+        if(path.equals("Extras/inspiration.m3u"))return "Inspiration · TV";
+        if(path.equals("Extras/filmes-hd.m3u"))return "Filmes HD · Mickagool";
+        if(path.equals("Extras/filmes-series-br.m3u"))return "Brasil · Filmes e séries";
+        if(path.equals("Extras/movies.m3u"))return "Filmes · IPTV-org";
+        if(path.equals("Extras/vip.json"))return "VIP · TV ao vivo";
         if(path.equals("Extras/br.m3u"))return "Brasil · Fontes diretas";
         if(path.equals("Extras/pt.m3u"))return "Portugal · Fontes diretas";
         if(path.equals("Extras/mundo.m3u"))return "Free-TV · Mundo";
@@ -193,9 +198,9 @@ public final class MainActivity extends Activity {
     void renderFamilies(){TreeSet<String> g=new TreeSet<>();for(String p:paths){int i=p.indexOf('/');g.add(i<0?"Índices":p.substring(0,i));}groups=new ArrayList<>();groups.add("Todas");groups.addAll(g);rail.setAdapter(new RailAdapter(groups));}
     String lower(String s){return s.toLowerCase(Locale.ROOT);}
     void renderPaths(){
-        heading.setText("Listas M3U • "+paths.size());String q=lower(search.getText().toString().trim());ArrayList<String> filtered=new ArrayList<>();
+        heading.setText("Listas • "+paths.size());String q=lower(search.getText().toString().trim());ArrayList<String> filtered=new ArrayList<>();
         for(String p:paths){boolean match=family.equals("Todas")||family.equals("Índices")&&!p.contains("/")||p.startsWith(family+"/");if(match&&(q.isEmpty()||lower(p+" "+nameOf(p)).contains(q)))filtered.add(p);}
-        currentPaths=filtered;rows.setAdapter(new BaseAdapter(){public int getCount(){return filtered.size();}public Object getItem(int p){return filtered.get(p);}public long getItemId(int p){return p;}public View getView(int p,View v,android.view.ViewGroup parent){return rowView(v,nameOf(filtered.get(p)),filtered.get(p),"M3U");}});
+        currentPaths=filtered;rows.setAdapter(new BaseAdapter(){public int getCount(){return filtered.size();}public Object getItem(int p){return filtered.get(p);}public long getItemId(int p){return p;}public View getView(int p,View v,android.view.ViewGroup parent){return rowView(v,nameOf(filtered.get(p)),filtered.get(p),filtered.get(p).endsWith(".json")?"JSON":"M3U");}});
         status.setText(filtered.size()+" listas • Selecione para abrir");
     }
     void renderChannels(){
