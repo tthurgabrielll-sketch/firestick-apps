@@ -11,8 +11,8 @@ KEY="${FIRETV_KEYSTORE:-$PWD/build/test-signing.jks}"
 if [[ ! -f "$KEY" ]]; then
   keytool -genkeypair -keystore "$KEY" -storepass "${FIRETV_STOREPASS:-android}" -keypass "${FIRETV_KEYPASS:-android}" -alias "${FIRETV_ALIAS:-firetv}" -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=FireTV Test Build"
 fi
-for app in ${FIRETV_APP:-radio internet}; do
-  if [[ "$app" == radio ]]; then name=Radio; elif [[ "$app" == internet ]]; then name=Internet; else exit 1; fi
+for app in ${FIRETV_APP:-radio}; do
+  if [[ "$app" == radio ]]; then name=Radio; else exit 1; fi
   gradle --no-daemon ":$app:assembleRelease"
   unsigned="$PWD/$app/build/outputs/apk/release/$app-release-unsigned.apk"
   test -f "$unsigned"

@@ -1,8 +1,8 @@
-name: Build Internet and Radio
+name: Build Radio
 on:
   push:
     branches: [main]
-    paths: ['Radio-Internet/**']
+    paths: ['Radio-Internet/radio/**','Radio-Internet/common/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,18 +30,16 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Tests (voice and protection)
+      - name: Tests (voice)
         run: |
           mkdir -p /tmp/firetv-check
-          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java Radio-Internet/internet/src/com/firetv/internet/Shields.java Radio-Internet/tests/ShieldCheck.java
+          javac -d /tmp/firetv-check Radio-Internet/common/src/com/firetv/common/VoiceCommand.java Radio-Internet/tests/VoiceCommandCheck.java
           java -cp /tmp/firetv-check com.firetv.common.VoiceCommandCheck
-          java -cp /tmp/firetv-check com.firetv.internet.ShieldCheck
-          node --check Radio-Internet/internet/assets/youtube-shields.js
       - name: Audit radio station availability (headers, not audio)
         working-directory: Radio-Internet
         continue-on-error: true
         run: python3 tools/audit_radio.py
-      - name: Sign and compile Radio and Internet
+      - name: Sign and compile Radio
         working-directory: Radio-Internet
         env:
           FIRETV_KEYSTORE: ${{ runner.temp }}/firetv-signing.jks
@@ -67,12 +65,3 @@ jobs:
           name: firetv-native-apks
           path: dist/
           if-no-files-found: error
-      - name: Publish verified APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view firetv-v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release already exists; no silent replacement."
-          else
-            gh release create firetv-v0.5.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" dist/* --title "Internet 0.5.0 • Rádio 0.5.0" --prerelease --notes "APKs compilados e assinados. Código e testes de lógica verificados. Teste físico, navegação dinâmica, reprodução real e Alexa ainda pendentes. Assinatura de teste se o repositório não tiver a chave privada da instalação anterior; reinstalação pode ser necessária."
-          fi
