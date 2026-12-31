@@ -63,7 +63,7 @@ jobs:
                       print(i,f.status,'M3U' if header.startswith('#EXTM3U') else 'JSON' if header.startswith('{') else 'unknown')
               except Exception as e: print(i,type(e).__name__,getattr(e,'code',0))
           with concurrent.futures.ThreadPoolExecutor(6) as pool:
-              list(pool.map(check,enumerate(["https://github.com/inspirationlinks/m3u/raw/live/tv.m3u","https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u","https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u","https://iptv-org.github.io/iptv/categories/movies.m3u","https://700sjro44343.vicp.fun/vip/vip/tv.json","https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u"])))
+              list(pool.map(check,enumerate(["https://github.com/inspirationlinks/m3u/raw/live/tv.m3u","https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u","https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u","https://iptv-org.github.io/iptv/categories/movies.m3u","https://700sjro44343.vicp.fun/vip/vip/tv.json","https://cdn.jsdelivr.net/gh/Guovin/iptv-api@gd/output/result.m3u","http://118.89.172.248:8025/jar/zb.php","http://62.210.89.250:24696/?list=txt","https://api.dyttcj.com/api.php/provide/vod?ac=detail&pg=1","http://ffzy5.tv/api.php/provide/vod?ac=detail&pg=1","https://api.juliang.live/api.php/provide/vod?ac=detail&pg=1"])))
           PY
       - run: |
           mkdir -p apk

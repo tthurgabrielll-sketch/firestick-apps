@@ -170,22 +170,29 @@ public final class MainActivity extends Activity {
         rows=new ListView(this);rows.setDivider(null);rows.setDividerHeight(dp(4));rows.setSelector(shape(0,ACCENT,8));rows.setDrawSelectorOnTop(true);rows.setItemsCanFocus(false);rows.setScrollbarFadingEnabled(false);
         LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.setMargins(dp(12),0,0,0);body.addView(rows,rp);preview();heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
         rail.setOnItemClickListener((p,v,pos,id)->{if(pos<0||pos>=groups.size())return;if(section.equals("lists")){family=groups.get(pos);renderPaths();}else{group=groups.get(pos);renderChannels();}rows.requestFocus();});
-        rows.setOnItemClickListener((p,v,pos,id)->{if(section.equals("lists")){if(pos<0||pos>=currentPaths.size())return;String path=currentPaths.get(pos);section="channels";favoriteMode=false;group="Todos";search.setText("");load(path,false);}else if(pos<visible.size())openPlayer(pos);});
+        rows.setOnItemClickListener((p,v,pos,id)->{if(section.equals("lists")){if(pos<0||pos>=currentPaths.size())return;String path=currentPaths.get(pos);if(Vip.PATH.equals(path))new Vip(this).menu();else choosePath(path);}else if(pos<visible.size())openPlayer(pos);});
         rows.setOnItemLongClickListener((p,v,pos,id)->{if(!section.equals("channels")||pos>=visible.size())return false;toggleFavorite(visible.get(pos));renderChannels();return true;});
         status=text("Carregando catálogo…",13,MUTED);status.setSingleLine();home.addView(status,new LinearLayout.LayoutParams(-1,dp(28)));
         renderGroups();renderChannels();rail.requestFocus();
     }
     void fetchPaths(boolean force){directory.submit(()->{try{List<String> p=catalog.paths(force);ui.post(()->{if(destroyed)return;paths=p;if(section.equals("lists")){renderFamilies();renderPaths();}});}catch(Exception e){ui.post(()->{if(!destroyed)status.setText("Não foi possível atualizar o índice de listas.");});}});}
+    void choosePath(String path){
+        section="channels";favoriteMode=false;group="Todos";search.setText("");load(path,false);
+    }
     void load(String path,boolean force){
+        if(Vip.PATH.equals(path)){new Vip(this).menu();return;}
         final int g=++generation;selectedPath=path;catalog.lastPath(path);group="Todos";status.setText("Carregando "+nameOf(path)+"…");if(!path.equals(settings.getString("loadedPath",""))){all=new ArrayList<>();renderGroups();renderChannels();}
         io.submit(()->{if(g!=generation)return;try{Catalog.Result r=catalog.load(path,force);hub.apply(path,r.channels);ui.post(()->{if(destroyed||g!=generation)return;all=r.channels;settings.edit().putString("loadedPath",path).apply();if(section.equals("channels")){renderGroups();renderChannels();if(!search.hasFocus()&&!full){rows.requestFocus();String last=settings.getString("last:"+path,"");for(int i=0;i<visible.size();i++)if(channelKey(visible.get(i)).equals(last)){rows.setSelection(i);break;}}}status.setText(all.isEmpty()?"Lista vazia • escolha outra em Listas":all.size()+" canais   ·   "+(r.stale?"Usando cópia salva":"OK abre a prévia   ·   OK novamente para tela cheia"));});}catch(Exception e){ui.post(()->{if(destroyed||g!=generation)return;problem(path,"Lista",e.getClass().getSimpleName());status.setText("Lista indisponível • Central → Atualizar agora");});}});
     }
     String nameOf(String path){
+        if(path.equals("VIP/0.m3u"))return "VIP · Plataforma";
+        if(path.equals("VIP/1.m3u"))return "VIP · Guovin";
+        if(path.equals("VIP/2.m3u"))return "VIP · Hong Kong, Macau e Taiwan";
         if(path.equals("Extras/inspiration.m3u"))return "Inspiration · TV";
         if(path.equals("Extras/filmes-hd.m3u"))return "Filmes HD · Mickagool";
         if(path.equals("Extras/filmes-series-br.m3u"))return "Brasil · Filmes e séries";
         if(path.equals("Extras/movies.m3u"))return "Filmes · IPTV-org";
-        if(path.equals("Extras/vip.json"))return "VIP · TV ao vivo";
+        if(path.equals("Extras/vip.json"))return "VIP · TV, filmes e séries";
         if(path.equals("Extras/br.m3u"))return "Brasil · Fontes diretas";
         if(path.equals("Extras/pt.m3u"))return "Portugal · Fontes diretas";
         if(path.equals("Extras/mundo.m3u"))return "Free-TV · Mundo";

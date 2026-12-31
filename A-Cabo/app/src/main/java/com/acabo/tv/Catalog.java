@@ -20,7 +20,7 @@ final class Catalog {
         EXTRA.put("Extras/mundo.m3u","https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8");
         for(String code:new String[]{"br","pt"})EXTRA.put("Extras/"+code+".m3u","https://raw.githubusercontent.com/iptv-org/iptv/master/streams/"+code+".m3u");
     }
-    static String source(String path){return EXTRA.containsKey(path)?EXTRA.get(path):ROOT+path;}
+    static String source(String path){if(path.matches("VIP/[0-2][.]m3u"))return Vip.LIVE[path.charAt(4)-48];return EXTRA.containsKey(path)?EXTRA.get(path):ROOT+path;}
     static final String TREE="https://api.github.com/repos/iptv-org/iptv/git/trees/gh-pages?recursive=1";
     static final long TTL=8*60*60*1000L, MAX_BYTES=12*1024*1024, CACHE_LIMIT=96*1024*1024;
     private final Context ctx;
@@ -36,10 +36,10 @@ final class Catalog {
         catch(Exception e){throw new IllegalStateException(e);}
     }
     static boolean validPath(String p){return "Extras/vip.json".equals(p)||p.matches("[a-zA-Z0-9_./-]+\\.m3u")&&!p.contains("..")&&!p.startsWith("/");}
-    private static byte[] read(InputStream input,long limit)throws IOException{
+    static byte[] read(InputStream input,long limit)throws IOException{
         try(InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("Arquivo excede o limite");out.write(b,0,n);}return out.toByteArray();}
     }
-    private static HttpURLConnection connect(String url)throws IOException{
+    static HttpURLConnection connect(String url)throws IOException{
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(true);c.setRequestProperty("User-Agent","A-Cabo/1.0");return c;
     }
     private static void writeAtomic(File f,byte[] bytes)throws IOException{
@@ -56,25 +56,6 @@ final class Catalog {
         final List<M3u.Channel> channels;final boolean stale;
         Result(List<M3u.Channel> c,boolean s){channels=c;stale=s;}
     }
-    // Only consume the live playlist, never remote code or parser definitions.
-    private static byte[] vipPlaylist(byte[] doc) throws IOException {
-        try {
-            JSONArray lives=new JSONObject(new String(doc,StandardCharsets.UTF_8)).getJSONArray("lives");
-            for(int i=0;i<Math.min(lives.length(),32);i++){
-                JSONObject item=lives.optJSONObject(i);
-                if(item==null)continue;
-                String address=item.optString("url","").trim();
-                if(!address.startsWith("https://cdn.jsdelivr.net/gh/Guovin/iptv-api@")||
-                   !address.endsWith("/output/result.m3u")||address.contains(".."))continue;
-                HttpURLConnection feed=connect(address);
-                try{
-                    if(feed.getResponseCode()!=200)continue;
-                    return read(feed.getInputStream(),MAX_BYTES);
-                }finally{feed.disconnect();}
-            }
-            throw new IOException("Catálogo sem lista HTTPS compatível");
-        }catch(JSONException e){throw new IOException("Catálogo JSON inválido",e);}
-    }
     Result load(String path,boolean force)throws IOException{
         if(!validPath(path))throw new IOException("Lista inválida");
         File f=new File(cache,key(path)+".m3u");
@@ -88,7 +69,10 @@ final class Catalog {
                 if(code==304&&f.exists()){prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).apply();f.setLastModified(System.currentTimeMillis());return new Result(parseFile(f,path),false);}
                 if(code!=200)throw new IOException("HTTP "+code);
                 byte[] bytes=read(connection.getInputStream(),MAX_BYTES);
-                if(path.endsWith(".json"))bytes=vipPlaylist(bytes);
+                if(path.startsWith("VIP/")||path.startsWith("Extras/")){
+                    String list=Vip.playlist(new String(bytes,StandardCharsets.UTF_8).replace("\uFEFF","").trim(),connection.getURL().toString());
+                    bytes=list.getBytes(StandardCharsets.UTF_8);
+                }
                 String txt=new String(bytes,StandardCharsets.UTF_8);
                 if(!txt.replace("\uFEFF","").trim().startsWith("#EXTM3U"))throw new IOException("Resposta não é M3U");
                 List<M3u.Channel> cs=M3u.parse(new StringReader(txt),source(path));
@@ -118,6 +102,6 @@ final class Catalog {
     List<String> localPaths() throws IOException {
         File f=new File(cache,"catalog.txt");
         InputStream in=f.exists()?new FileInputStream(f):ctx.getAssets().open("catalog.txt");
-        try(BufferedReader br=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){List<String> p=new ArrayList<>(EXTRA.keySet());String l;while((l=br.readLine())!=null)if(!l.equals("categories/movies.m3u")&&validPath(l)&&!EXTRA.containsKey(l))p.add(l);return p;}
+        try(BufferedReader br=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){List<String> p=new ArrayList<>(EXTRA.keySet());for(int n=0;n<Vip.LIVE.length;n++)p.add("VIP/"+n+".m3u");String l;while((l=br.readLine())!=null)if(!l.equals("categories/movies.m3u")&&validPath(l)&&!EXTRA.containsKey(l))p.add(l);return p;}
     }
 }
