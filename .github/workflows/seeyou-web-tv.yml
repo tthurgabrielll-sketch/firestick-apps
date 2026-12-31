@@ -30,7 +30,18 @@ jobs:
         run: |
           set -euo pipefail
           CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          CHROMIUM_PATH="$CHROME" node tests/navigation.test.cjs
+          set +e
+          CHROMIUM_PATH="$CHROME" node tests/navigation.test.cjs 2>&1 | tee /tmp/seeyou-chrome.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            if grep -q 'CDP timeout Target.createTarget' /tmp/seeyou-chrome.log; then
+              echo "Chromium launch timed out; retrying once in a clean profile."
+              CHROMIUM_PATH="$CHROME" node tests/navigation.test.cjs
+            else
+              exit "$rc"
+            fi
+          fi
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '11076708'

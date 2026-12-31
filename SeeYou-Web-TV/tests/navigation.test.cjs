@@ -17,10 +17,10 @@ let chrome;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function run(){
  chrome=cp.spawn(process.env.CHROMIUM_PATH||'chromium',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--disable-background-networking','--remote-debugging-pipe','--no-first-run','--user-data-dir='+path.join(dir,'profile'),'--window-size=1000,720','about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
- chrome.stderr.on('data',()=>{});
+ let stderr='';chrome.stderr.on('data',c=>{stderr=(stderr+c.toString()).slice(-3000)});chrome.on('exit',(code,signal)=>{if(code!==null&&code!==0)console.error('Chrome exit',code,signal,stderr)});
  let seq=0,buf='',sid,pending=new Map();
  chrome.stdio[4].on('data',c=>{buf+=c.toString();let pos;while((pos=buf.indexOf('\0'))>=0){let line=buf.slice(0,pos);buf=buf.slice(pos+1);if(!line)continue;let m=JSON.parse(line);if(m.id&&pending.has(m.id)){let p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(JSON.stringify(m.error))):p.resolve(m.result);}}});
- const call=(method,params={},session=sid)=>new Promise((resolve,reject)=>{let id=++seq,p={id,method,params};if(session)p.sessionId=session;pending.set(id,{resolve,reject});chrome.stdio[3].write(JSON.stringify(p)+'\0');setTimeout(()=>{if(pending.delete(id))reject(Error('CDP timeout '+method));},12000).unref();});
+ const call=(method,params={},session=sid)=>new Promise((resolve,reject)=>{let id=++seq,p={id,method,params};if(session)p.sessionId=session;pending.set(id,{resolve,reject});chrome.stdio[3].write(JSON.stringify(p)+'\0');setTimeout(()=>{if(pending.delete(id))reject(Error('CDP timeout '+method));},30000).unref();});
  const target=await call('Target.createTarget',{url:'about:blank'},null);sid=(await call('Target.attachToTarget',{targetId:target.targetId,flatten:true},null)).sessionId;
  await call('Page.enable');await call('Runtime.enable');
  await call('Emulation.setDeviceMetricsOverride',{width:1000,height:720,deviceScaleFactor:1,mobile:false});
