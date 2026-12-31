@@ -1,0 +1,47 @@
+name: Central - ativar A Cabo e SeeYou
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/central-ativar.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  ativar:
+    if: github.ref == 'refs/heads/main'
+    environment: central-firetv
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - branch: a-cabo
+            build: '52988362369'
+          - branch: seeyou-web-tv-v1
+            build: '52988123070'
+    concurrency:
+      group: central-${{ matrix.branch }}
+      cancel-in-progress: false
+    env:
+      BRANCH: ${{ matrix.branch }}
+      BUILD: ${{ matrix.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Conferir origem, pacote e versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh preparar
+      - name: Usar somente a assinatura original
+        if: env.READY == 'yes'
+        env:
+          RECOVERY: ${{ secrets.CENTRAL_RECOVERY_PEM }}
+        run: bash central-tv/assinar.sh assinar
+      - name: Publicar somente após verificação
+        if: env.READY == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh publicar
