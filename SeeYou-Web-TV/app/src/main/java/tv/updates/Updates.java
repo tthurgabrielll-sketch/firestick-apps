@@ -12,7 +12,39 @@ import java.util.*;
 import org.json.JSONObject;
 
 public final class Updates implements Application.ActivityLifecycleCallbacks {
- private static final String REPO="tthurgabrielll-sketch/firestick-apps/";
+ private String status="Ainda sem consulta";
+ private boolean manual,repeat;
+ public static void central(Activity a){
+  start(a);
+  Updates u=instance;
+  u.front=a;
+  String[] repos=Sources.all(a);
+  String installed="";
+  try{installed=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;}
+  catch(PackageManager.NameNotFoundException ignored){}
+  String label="Versão "+installed+"\n"+(u.busy?"Verificando…":u.status)
+     +"\n\nPrincipal • "+repos[0]+"\nReserva • "+(repos.length>1?repos[1]:"não configurado");
+  new AlertDialog.Builder(a).setTitle("Central de atualizações").setMessage(label)
+   .setPositiveButton("Verificar agora",(d,w)->u.runCheck(true))
+   .setNeutralButton("GitHub",(d,w)->Sources.edit(a,()->u.runCheck(true)))
+   .setNegativeButton("Fechar",null).show();
+ }
+ private void runCheck(boolean requested){
+  if(busy){if(requested)repeat=true;return;}
+  busy=true;manual=requested;checked=SystemClock.elapsedRealtime();
+  apk=null;asked=false;
+  if(requested)android.widget.Toast.makeText(app,"Verificando atualizações…",0).show();
+  new Thread(this::check,"TVUpdate").start();
+ }
+ private void finishCheck(File file,int code,String message){
+  ui.post(()->{
+   busy=false;
+   if(repeat){repeat=false;runCheck(true);return;}
+   apk=file;version=code;status=message;
+   if(file!=null)offer();
+   else if(manual)android.widget.Toast.makeText(app,status,1).show();
+  });
+ }
  private static Updates instance;
  private final Application app;
  private final Handler ui=new Handler(Looper.getMainLooper());
@@ -55,27 +87,30 @@ public final class Updates implements Application.ActivityLifecycleCallbacks {
  private void check(){
   File folder=new File(app.getCacheDir(),"tv-updates");
   File temp=new File(folder,"download.tmp"),dest=new File(folder,"update.apk");
-  try{
+  for(String repo:Sources.all(app))try{
    String id=app.getPackageName();
    String branch=id.equals("org.smarttube.stable")?"youtube-central-tv":"seeyou-web-tv-v1";
    ByteArrayOutputStream raw=new ByteArrayOutputStream();
-   get("https://raw.githubusercontent.com/"+REPO+branch+"/tv-update.json",raw,4096);
+   get("https://raw.githubusercontent.com/"+repo+"/"+branch+"/tv-update.json",raw,4096);
    JSONObject data=new JSONObject(raw.toString("UTF-8"));
    PackageInfo local=app.getPackageManager().getPackageInfo(id,PackageManager.GET_SIGNATURES);
    int code=data.getInt("code");
-   if(code<=local.versionCode){dest.delete();return;}
+   if(code<local.versionCode)throw new IOException();
    String hash=data.getString("sha256"),asset=data.getString("asset");
-   if(!asset.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[.]apk")||asset.contains(".."))return;
+   if(!asset.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[.]apk")||asset.contains("..")||!hash.matches("[a-f0-9]{64}"))throw new IOException();
+   if(code==local.versionCode){dest.delete();finishCheck(null,code,"Versão atual • "+repo);return;}
    if(!valid(dest,local,code,hash)){
     folder.mkdirs();
     try(FileOutputStream out=new FileOutputStream(temp)){
-     get("https://github.com/"+REPO+"releases/download/"+asset,out,160000000);
+     get("https://github.com/"+repo+"/"+"releases/download/"+asset,out,160000000);
     }
     if(!valid(temp,local,code,hash)||!temp.renameTo(dest))throw new IOException();
    }
-   ui.post(()->{apk=dest;version=code;offer();});
-  }catch(Exception ex){android.util.Log.w("TVUpdate","Atualização indisponível ou incompatível");}
-  finally{temp.delete();ui.post(()->busy=false);}
+   finishCheck(dest,code,"Atualização pronta • "+repo);
+   return;
+  }catch(Exception ex){android.util.Log.w("TVUpdate","Fonte indisponível ou incompatível");}
+  finally{temp.delete();}
+  finishCheck(null,0,"Falha na verificação. Confira as fontes em GitHub.");
  }
  private void offer(){
   final Activity a=front;
@@ -83,7 +118,7 @@ public final class Updates implements Application.ActivityLifecycleCallbacks {
   if(a.getClass().getSimpleName().contains("Playback"))return;
   asked=true;
   new AlertDialog.Builder(a).setTitle("Atualização pronta")
-   .setMessage("Instalar agora? Depois de confirmar no Fire TV, o aplicativo tentará reabrir.")
+   .setMessage(status+"\nInstalar agora? Depois de confirmar no Fire TV, o aplicativo tentará reabrir.")
    .setPositiveButton("Instalar",(d,w)->install(a)).setNegativeButton("Depois",null).show();
  }
  private void install(Activity a){
@@ -95,7 +130,7 @@ public final class Updates implements Application.ActivityLifecycleCallbacks {
    Uri u=androidx.core.content.FileProvider.getUriForFile(app,app.getPackageName()+".tvupdates",apk);
    AfterUpdate.mark(app,version);
    a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-  }catch(Exception unavailable){settings=false;android.widget.Toast.makeText(a,"Use o Downloader para instalar.",1).show();}
+  }catch(Exception unavailable){settings=false;android.widget.Toast.makeText(a,"Instalador indisponível. Confira as permissões no Fire TV.",1).show();}
  }
  public void onActivityResumed(Activity a){
   front=a;
@@ -107,7 +142,7 @@ public final class Updates implements Application.ActivityLifecycleCallbacks {
   if(apk!=null){offer();return;}
   long now=SystemClock.elapsedRealtime();
   if(!busy&&(checked==0||now-checked>=3600000L)){
-   busy=true;checked=now;new Thread(this::check,"TVUpdate").start();
+   runCheck(false);
   }
  }
  public void onActivityPaused(Activity a){if(front==a)front=null;}

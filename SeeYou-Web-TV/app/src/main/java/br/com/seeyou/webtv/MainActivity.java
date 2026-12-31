@@ -197,7 +197,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("SeeYou Web • controles")
             .setMessage("Armazenamento: "+measured+"\nPublicidade e redirecionamentos bloqueados: "+blocked.get()+"\n\n"+filters.status()+"\n\nLimpeza automática apenas do cache; sessões e preferências preservadas.")
             .setPositiveButton("Limpar cache",(d,w)->{cleanupPending=true;maybeClean();Toast.makeText(this,"Limpeza no próximo momento sem reprodução",Toast.LENGTH_SHORT).show();})
-            .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Fechar",null).show();
+            .setNeutralButton("Atualizar filtros",(d,w)->filters.refresh(true)).setNegativeButton("Atualizações",(d,w)->tv.updates.Updates.central(this)).show();
     }
     private void scan(){
         if(closed||scanning)return;scanning=true;storageWorker.execute(()->{

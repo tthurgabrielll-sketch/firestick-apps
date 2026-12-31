@@ -53,6 +53,11 @@ jobs:
       - name: Build Android release
         working-directory: SeeYou-Web-TV
         run: gradle --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seeyou-unsigned
+          path: SeeYou-Web-TV/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - name: Sign and verify APK
         env:
           KEY_B64: ${{ secrets.FIRETV_KEYSTORE_BASE64 }}
@@ -69,20 +74,17 @@ jobs:
             export STOREPASS="${STOREPASS:-android}" KEYPASS="${KEYPASS:-android}" ALIAS="${ALIAS:-firetv}"
             echo "Using configured repository signing key."
           else
-            test ! -e tv-update.json || { echo 'Restore the original signing key first'; exit 1; }
-            export STOREPASS=android KEYPASS=android ALIAS=firetv
-            keytool -genkeypair -storetype PKCS12 -keystore "$work/keystore" -storepass:env STOREPASS -keypass:env KEYPASS -alias "$ALIAS" -keyalg RSA -keysize 3072 -validity 12000 -dname "CN=SeeYou Web TV"
-            mkdir -p dist
-            openssl cms -encrypt -binary -aes256 -in "$work/keystore" -outform PEM -out dist/seeyou.cms tv-recovery.crt
+            echo 'Configure a chave original do SeeYou para assinar.'
+            exit 1
           fi
           mkdir -p dist
           bt="$ANDROID_HOME/build-tools/35.0.0"
           "$bt/zipalign" -f -p 4 SeeYou-Web-TV/app/build/outputs/apk/release/app-release-unsigned.apk "$work/aligned.apk"
-          "$bt/apksigner" sign --ks "$work/keystore" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/SeeYou-Web-TV-1.0.4.apk "$work/aligned.apk"
-          "$bt/apksigner" verify --verbose --print-certs dist/SeeYou-Web-TV-1.0.4.apk
-          "$bt/aapt2" dump badging dist/SeeYou-Web-TV-1.0.4.apk | grep "name='br.com.seeyou.webtv' versionCode='5' versionName='1.0.4'"
+          "$bt/apksigner" sign --ks "$work/keystore" --ks-key-alias "$ALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS --out dist/SeeYou-Web-TV-1.1.0.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs dist/SeeYou-Web-TV-1.1.0.apk
+          "$bt/aapt2" dump badging dist/SeeYou-Web-TV-1.1.0.apk | grep "name='br.com.seeyou.webtv' versionCode='6' versionName='1.1.0'"
           rm -f dist/*.idsig
-          (cd dist && sha256sum SeeYou-Web-TV-1.0.4.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum SeeYou-Web-TV-1.1.0.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: seeyou-web-tv-apk
@@ -92,8 +94,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view seeyou-web-tv-v1.0.4 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view seeyou-web-tv-v1.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Existing release will not be overwritten."
             exit 1
           fi
-          gh release create seeyou-web-tv-v1.0.4 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SeeYou Web TV 1.0.4" --prerelease --notes "Atualização verificada e tentativa de reabertura após confirmação. Mantém guia acelerado e fontes de 25 px."
+          gh release create seeyou-web-tv-v1.1.0 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SeeYou Web TV 1.1.0" --prerelease --notes "Menu → Atualizações → GitHub. Configure o repositório reserva e confirme a instalação no Fire TV."
