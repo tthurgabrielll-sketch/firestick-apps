@@ -136,7 +136,7 @@ public final class MainActivity extends Activity {
         long checked=h.getLong("checked",0);
         String time=checked==0?"Ainda sem sincronização":android.text.format.DateFormat.format("dd/MM HH:mm",checked).toString();
         AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("A Cabo   /   Central")
-          .setMessage("Aplicativo 1.3.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
+          .setMessage("Aplicativo 1.4.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
           .setNegativeButton("Fechar",null).setNeutralButton("Atualizar agora",(d,w)->sync(true));
         if(hub.apk().exists())box.setPositiveButton("Instalar",(d,w)->updates.execute(()->{
             boolean ok=hub.ready();ui.post(()->{if(!destroyed&&!background){if(ok)hub.install(this);else sync(true);}});

@@ -108,6 +108,7 @@ final class Hub {
         a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));return;
       }
       Uri u=androidx.core.content.FileProvider.getUriForFile(a,"com.acabo.tv.updates",apk());
+      tv.updates.AfterUpdate.mark(a,prefs.getInt("code",-1));
       a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     }catch(Exception e){android.widget.Toast.makeText(a,"Instalador indisponível. Use o Downloader.",1).show();}
  }
