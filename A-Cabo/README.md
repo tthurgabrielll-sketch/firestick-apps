@@ -15,3 +15,7 @@ Fonte das listas: https://github.com/iptv-org/iptv/tree/gh-pages — snapshot e6
 
 ## 1.2.0
 Em tela cheia use ↓ ou Menu para alternar Preencher, Original, Zoom + e Esticar. A escolha é local por canal. Preencher recorta bordas, Zoom + amplia também barras embutidas e Esticar altera proporções. O último canal com imagem volta selecionado ao reabrir a lista. Listas > Extras inclui Free-TV/IPTV e os arquivos streams/br e streams/pt do IPTV-ORG. Pode haver sobreposição. Teste automatizado com vídeo 4:3 sintético de 45 segundos em servidor local temporário.
+
+## 1.3 — Central
+O arquivo central/channels.json na branch a-cabo contém a revisão inteira. Aumente revision a cada publicação e preserve todas as alterações ainda desejadas. Cada item de changes usa list (ex. countries/br.m3u), id (tvg-id completo), name, group e url HTTPS. Para ocultar use list, id e hide=true. Para desfazer, remova o item e incremente revision. Não inclua credenciais. A lista ativa recebe as alterações ao recarregar. O player já aberto mantém sua fonte até nova sintonia.
+A Central registra a última falha localmente. Consulta o GitHub na abertura (intervalo mínimo de uma hora), a pedido ou na tarefa periódica do Android. O APK precisa ter código maior, pacote idêntico, mesmo certificado e hash publicado. O instalador do sistema controla a confirmação.

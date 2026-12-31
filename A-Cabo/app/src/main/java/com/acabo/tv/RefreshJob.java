@@ -17,7 +17,7 @@ public final class RefreshJob extends JobService {
     @Override public boolean onStartJob(JobParameters p){
         executor=Executors.newSingleThreadExecutor();
         task=executor.submit(()->{boolean retry=false;try {
-            Catalog c=new Catalog(this);c.paths(true);
+            Hub hub=new Hub(this);hub.refresh(true);hub.check(true);Catalog c=new Catalog(this);c.paths(true);
             String last=c.lastPath();c.load(last,true);
             if(!last.equals("countries/br.m3u"))c.load("countries/br.m3u",true);
             if(!last.equals("index.m3u"))c.load("index.m3u",true);

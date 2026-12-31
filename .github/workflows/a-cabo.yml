@@ -39,18 +39,14 @@ jobs:
           cp A-Cabo/app/build/outputs/apk/debug/app-debug.apk apk/A-Cabo.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose apk/A-Cabo.apk
           sha256sum apk/A-Cabo.apk
+      - name: Check stable signing availability
+        env:
+          HAS_KEY: ${{ secrets.FIRETV_KEYSTORE_BASE64 != '' }}
+        run: echo "Stable signing available $HAS_KEY"
       - uses: actions/upload-artifact@v4
         with:
           name: A-Cabo-APK
           path: apk/A-Cabo.apk
-      - name: Publish APK on application branch
-        if: github.ref == 'refs/heads/a-cabo'
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add apk/A-Cabo.apk
-          git diff --cached --quiet || git commit -m 'Publish A Cabo APK'
-          git push origin HEAD:a-cabo
   startup:
     needs: build
     runs-on: ubuntu-24.04
@@ -71,3 +67,27 @@ jobs:
           api-level: 28
           arch: x86_64
           script: bash A-Cabo/tests/playback.sh
+  publish:
+    if: false
+    needs: startup
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: A-Cabo-APK
+          path: apk
+      - name: Publish APK on application branch
+        if: github.ref == 'refs/heads/a-cabo'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          sha=$(sha256sum apk/A-Cabo.apk | cut -d' ' -f1)
+          code=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging apk/A-Cabo.apk | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
+          test -n "$code"
+          printf '{"code":%s,"sha256":"%s"}\n' "$code" "$sha" > apk/version.json
+          git add apk/A-Cabo.apk apk/version.json
+          git diff --cached --quiet || git commit -m 'Publish A Cabo APK'
+          git push origin HEAD:a-cabo
