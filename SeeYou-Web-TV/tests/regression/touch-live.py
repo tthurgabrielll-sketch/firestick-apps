@@ -10,12 +10,13 @@ with sync_playwright() as p:
     page=ctx.new_page()
     errors=[]
     page.on('pageerror',lambda err: errors.append(str(err)))
-    ctx.route('**/*',lambda route:route.fulfill(content_type='text/html',body=body))
+    ctx.route('**/*',lambda route:route.fulfill(content_type='text/html; charset=utf-8',body='<!doctype html>'+body))
     page.goto('https://fixture.invalid/')
     page.evaluate('window.__seeyouLiveOnly=true;window.__seeyouTouchDevice=true;'+nav)
     page.wait_for_url('**/ao-vivo')
     page.wait_for_selector('html[data-tv-live-only]')
     assert page.locator('meta[name=viewport]').get_attribute('content')=='width=device-width, initial-scale=1'
+    page.locator('#home').wait_for(state='hidden',timeout=5000)
     assert not page.locator('#home').is_visible()
     assert page.locator('#settings').is_visible()
     assert page.evaluate('document.activeElement===document.body')
