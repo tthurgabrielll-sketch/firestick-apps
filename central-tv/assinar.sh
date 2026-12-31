@@ -14,7 +14,7 @@ mkdir -p "$RUNNER_TEMP/central"
 cd "$RUNNER_TEMP/central"
 api(){ gh api "repos/$GITHUB_REPOSITORY/$1"; }
 head_sha(){ api "git/ref/heads/$1" | jq -er .object.sha; }
-raw(){ gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$1?ref=$2"; }
+raw(){ curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$1?ref=$2"; }
 inspect(){
   aapt2 dump badging "$1" > info
   grep -Fq "package: name='$pkg' versionCode='" info
