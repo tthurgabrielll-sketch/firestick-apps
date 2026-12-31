@@ -7,6 +7,7 @@ PIN=1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd
 case "$BRANCH" in
   a-cabo) pkg=com.acabo.tv; app=A-Cabo; workflow=a-cabo; key=cabo; manifest=apk/version.json ;;
   seeyou-web-tv-v1) pkg=br.com.seeyou.webtv; app=SeeYou; workflow=seeyou-web-tv; key=seeyou; manifest=tv-update.json ;;
+  seeyou-ao-vivo) pkg=br.com.seeyou.aovivo; app=SeeYou-Ao-Vivo; workflow=seeyou-web-tv; key=seeyou-live; manifest=tv-update.json ;;
   youtube-central-tv) pkg=org.smarttube.stable; app=YouTube; workflow=youtube; key=youtube; manifest=tv-update.json ;;
   *) exit 1 ;;
 esac

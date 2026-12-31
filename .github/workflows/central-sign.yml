@@ -5,14 +5,14 @@ on:
     paths: ['.github/workflows/central-sign.yml', 'central-tv/assinar.sh']
   workflow_run:
     workflows: ['A Cabo - APK', 'SeeYou Web TV — build', 'Build YouTube SmartTube']
-    branches: [a-cabo, seeyou-web-tv-v1, youtube-central-tv]
+    branches: [a-cabo, seeyou-web-tv-v1, seeyou-ao-vivo, youtube-central-tv]
     types: [completed]
   workflow_dispatch:
     inputs:
       branch:
         description: Aplicativo
         type: choice
-        options: [a-cabo, seeyou-web-tv-v1, youtube-central-tv]
+        options: [a-cabo, seeyou-web-tv-v1, seeyou-ao-vivo, youtube-central-tv]
         required: true
       run_id:
         description: Número da execução de compilação no Actions
