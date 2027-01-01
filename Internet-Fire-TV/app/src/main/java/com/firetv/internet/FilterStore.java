@@ -14,10 +14,17 @@ final class FilterStore {
     FilterStore(Context c){this.c=c.getApplicationContext();try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){current.read(r);}catch(IOException ignored){}}
     boolean blocks(String url,String page){return current.blocks(url,page);}
     int count(){return current.size();}
+    private void loadCached(File dir){
+        FilterEngine next=new FilterEngine();
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){next.read(r);}catch(IOException ignored){}
+        for(int i=0;i<SOURCES.length;i++){File f=new File(dir,i+".txt");try(BufferedReader r=new BufferedReader(new FileReader(f))){next.read(r);}catch(IOException ignored){}}
+        current=next;
+    }
     void refresh(boolean force,Runnable done){
         if(worker.isShutdown())return;
         worker.execute(()->{
             File dir=new File(c.getFilesDir(),"filters");dir.mkdirs();
+            loadCached(dir);if(done!=null)done.run();
             for(int i=0;i<SOURCES.length;i++){
                 File f=new File(dir,i+".txt");
                 if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<86400000L)continue;
@@ -34,10 +41,7 @@ final class FilterStore {
                     if(!temp.renameTo(f))throw new IOException("falha de gravação");
                 }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();temp.delete();}
             }
-            FilterEngine next=new FilterEngine();
-            try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){next.read(r);}catch(IOException ignored){}
-            for(int i=0;i<SOURCES.length;i++){File f=new File(dir,i+".txt");try(BufferedReader r=new BufferedReader(new FileReader(f))){next.read(r);}catch(IOException ignored){}}
-            current=next;
+            loadCached(dir);
             if(done!=null)done.run();
         });
     }

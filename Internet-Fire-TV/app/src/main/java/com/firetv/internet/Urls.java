@@ -28,8 +28,11 @@ final class Urls {
     }
     static boolean navigationAllowed(String from,String to,boolean gesture,boolean trusted,boolean blocked){
         if(!web(to)||blocked)return false;
-        if(trusted||gesture||from.isEmpty()||sameSite(from,to))return true;
-        // Fluxo de autenticação iniciado pelo usuário pode ser retomado mediante confirmação explícita.
-        return false;
+        if(trusted||gesture)return true;
+        String a=host(from),b=host(to);
+        if(a.isEmpty()||b.isEmpty())return false;
+        // Permite canonicalização www no mesmo host; outros subdomínios exigem ação real.
+        return a.equals(b)||a.equals("www."+b)||b.equals("www."+a);
+
     }
 }

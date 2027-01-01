@@ -38,12 +38,12 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private FilterStore filters;
     private CacheManager cache;
     private CentralUpdater updater;
-    private boolean atHome=true,pointerMode=true,foreground=false,dialogOpen=false;
+    private boolean atHome=true,pointerMode=true,foreground=false;
     private volatile boolean shield=true;
     private String agent="Mobile",shieldJs="",nativeUa="";
     private volatile String currentPage="";
     private String allowedOnce="";
-    private long allowedUntil=0, gestureUntil=0;
+    private long allowedUntil=0;
     private final AtomicInteger blocked=new AtomicInteger();
     private int popupCount=0;
     private static class Tab{String url="",title="Nova aba";Bundle snapshot;}
@@ -56,8 +56,8 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();store=new BookmarkStore(this);filters=new FilterStore(this);cache=new CacheManager(this);updater=new CentralUpdater(this);
-        shield=store.prefs.getBoolean("shield",true);agent=store.prefs.getString("agent","Mobile");shieldJs=readAsset("shield.js");
-        root=new FrameLayout(this);root.setBackgroundColor(TvUi.BG);setContentView(root);tabs.add(new Tab());
+        shield=store.prefs.getBoolean("shield",true);if(!store.prefs.getBoolean("shield_v101",false)){shield=true;store.prefs.edit().putBoolean("shield",true).putBoolean("shield_v101",true).apply();}agent=store.prefs.getString("agent","Mobile");shieldJs=readAsset("shield.js");
+        root=new FrameLayout(this);root.setBackgroundColor(TvUi.BG);getWindow().setStatusBarColor(TvUi.BG);getWindow().setNavigationBarColor(TvUi.BG);setContentView(root);tabs.add(new Tab());
         if(state!=null){
             ArrayList<String> urls=state.getStringArrayList("urls");if(urls!=null&&!urls.isEmpty()){tabs.clear();for(String u:urls){Tab t=new Tab();t.url=Urls.web(u)?u:"";tabs.add(t);}active=Math.min(tabs.size()-1,Math.max(0,state.getInt("active",0)));}
         }
@@ -90,11 +90,11 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         atHome=false;home=null;pointerMode=true;
         root.removeAllViews();browser=TvUi.column(this);browser.setBackgroundColor(TvUi.BG);root.addView(browser,new FrameLayout.LayoutParams(-1,-1));
         toolbar=TvUi.row(this);toolbar.setPadding(TvUi.dp(this,8),TvUi.dp(this,4),TvUi.dp(this,8),TvUi.dp(this,4));
-        menuButton=TvUi.button(this,"Início",this::showHome);toolbar.addView(menuButton,new LinearLayout.LayoutParams(TvUi.dp(this,78),TvUi.dp(this,43)));TvUi.gap(toolbar,7);
+        toolbar.setBackgroundColor(TvUi.BG);menuButton=TvUi.button(this,"Início",this::showHome);toolbar.addView(menuButton,new LinearLayout.LayoutParams(TvUi.dp(this,78),TvUi.dp(this,43)));TvUi.gap(toolbar,7);
         Button address=TvUi.button(this,"Endereço",this::address);toolbar.addView(address,new LinearLayout.LayoutParams(TvUi.dp(this,102),TvUi.dp(this,43)));TvUi.gap(toolbar,6);
         pageTitle=TvUi.text(this,tabs.get(active).title,16,TvUi.TEXT);pageTitle.setSingleLine(true);pageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);toolbar.addView(pageTitle,new LinearLayout.LayoutParams(0,-2,1));
         shieldButton=TvUi.button(this,"Escudo • 0",this::shieldDialog);toolbar.addView(shieldButton,new LinearLayout.LayoutParams(TvUi.dp(this,145),TvUi.dp(this,43)));TvUi.gap(toolbar,6);
-        Button menu=TvUi.button(this,"Menu",this::browserMenu);toolbar.addView(menu,new LinearLayout.LayoutParams(TvUi.dp(this,76),TvUi.dp(this,43)));browser.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        Button menu=TvUi.button(this,"Menu",this::browserMenu);toolbar.addView(menu,new LinearLayout.LayoutParams(TvUi.dp(this,76),TvUi.dp(this,43)));browser.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));toolbar.setVisibility(View.GONE);
         webArea=new FrameLayout(this);browser.addView(webArea,new LinearLayout.LayoutParams(-1,0,1));
         if(web==null)createWeb();else{if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.onResume();web.resumeTimers();}
         web.onResume();web.resumeTimers();webArea.addView(web,new FrameLayout.LayoutParams(-1,-1));
@@ -103,7 +103,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     }
     private void createWeb(){
         web=new WebView(this);web.setBackgroundColor(0xff101010);web.setFocusable(true);web.setFocusableInTouchMode(true);
-        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
         s.setSafeBrowsingEnabled(true);s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setGeolocationEnabled(false);nativeUa=s.getUserAgentString();applyAgent();
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setDownloadListener((url,ua,disposition,mime,length)->toast("Downloads de sites desativados. Atualizações somente pela Central."));
@@ -121,14 +121,14 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         if("TV".equals(agent))ua="Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
         web.getSettings().setUserAgentString(ua);
     }
-    private void authorize(String url){allowedOnce=url;allowedUntil=SystemClock.elapsedRealtime()+10000;}
+    private void authorize(String url){allowedOnce=url;allowedUntil=SystemClock.elapsedRealtime()+10000;currentPage=url;}
     private void navigate(String url){
         if(!Urls.web(url)){toast("Endereço HTTP/HTTPS inválido");return;}
         if(shield&&filters.blocks(url,"")){toast("Escudo bloqueou o domínio");blocked.incrementAndGet();return;}
         if(atHome){Tab t=tabs.get(active);if(web==null)t.url="";showBrowser();}
         authorize(url);web.loadUrl(url);
     }
-    private boolean explicitlyAllowed(String to){return SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);}
+    private boolean explicitlyAllowed(String to){boolean ok=SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);if(ok){allowedOnce="";allowedUntil=0;}return ok;}
     private WebResourceResponse intercept(WebResourceRequest r){
         String u=r.getUrl().toString();
         if(shield&&filters.blocks(u,currentPage)){blocked.incrementAndGet();return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
@@ -146,19 +146,15 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();return true;}
             if(!r.isForMainFrame())return false;
             boolean trusted=explicitlyAllowed(to);
-            boolean gesture=r.hasGesture() || (!r.isRedirect()&&SystemClock.elapsedRealtime()<gestureUntil);
+            boolean gesture=r.hasGesture()&&!r.isRedirect();
             if(!shield||Urls.navigationAllowed(currentPage,to,gesture,trusted,false))return false;
             blocked.incrementAndGet();
-            // O usuário decide sobre redirecionamentos legítimos (ex.: autenticação).
-            if(!dialogOpen&&foreground&&!atHome){
-                dialogOpen=true;
-                AlertDialog dialog=new AlertDialog.Builder(MainActivity.this).setTitle("Redirecionamento bloqueado").setMessage("O site tentou abrir "+Urls.host(to)+". Continuar somente se você reconhece esse destino.").setNegativeButton("Ficar na página",null).setPositiveButton("Abrir uma vez",(d,w)->navigate(to)).create();
-                dialog.setOnDismissListener(d->dialogOpen=false);dialog.show();
-            }return true;
+            // Não transformar publicidade bloqueada em mais um pop-up nativo.
+            return true;
         }
         @Override public void onPageStarted(WebView v,String url,Bitmap b){
             if(v!=web)return;
-            if(Urls.web(url)){currentPage=url;tabs.get(active).url=url;blocked.set(0);popupCount=0;pageTitle.setText(Urls.host(url));}
+            if(Urls.web(url)){currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
             if(shield)v.evaluateJavascript(shieldJs,null);
         }
         @Override public void onPageFinished(WebView v,String url){
@@ -180,6 +176,9 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     }
     private final class ChromeClient extends WebChromeClient{
         @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message result){blocked.incrementAndGet();return false;}
+        @Override public boolean onJsAlert(WebView v,String u,String m,JsResult r){if(!shield)return false;blocked.incrementAndGet();r.cancel();return true;}
+        @Override public boolean onJsConfirm(WebView v,String u,String m,JsResult r){if(!shield)return false;blocked.incrementAndGet();r.cancel();return true;}
+        @Override public boolean onJsPrompt(WebView v,String u,String m,String d,JsPromptResult r){if(!shield)return false;blocked.incrementAndGet();r.cancel();return true;}
         @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
         @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
         @Override public void onShowCustomView(View v,CustomViewCallback callback){
@@ -254,12 +253,12 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         new AlertDialog.Builder(this).setTitle("Abas • "+tabs.size()+"/"+MAX_TABS).setItems(list,(d,w)->{if(w<tabs.size())selectTab(w);else if(w==tabs.size())newTab();else closeTab();}).setNegativeButton("Voltar",null).show();
     }
     private void browserMenu(){
-        String[] entries={"Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Tela cheia / barra","Modo foco / cursor","Configurações","Central • Atualizar"};
+        String[] entries={"Endereço ou pesquisa","Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Mostrar / ocultar barra","Modo foco / cursor","Escudo e bloqueios","Configurações","Central • Atualizar"};
         new AlertDialog.Builder(this).setTitle("Internet").setItems(entries,(d,w)->{
-            switch(w){case 0:showHome();break;case 1:tabs();break;case 2:add();break;case 3:history();break;case 4:web.reload();break;case 5:if(web.canGoBack())web.goBack();else showHome();break;
-                case 6:toolbar.setVisibility(toolbar.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);pointerMode=true;pointer.setVisibility(View.VISIBLE);break;
-                case 7:pointerMode=!pointerMode;pointer.setVisibility(pointerMode?View.VISIBLE:View.GONE);web.requestFocus();toast(pointerMode?"Cursor ativo":"Foco nativo ativo");break;
-                case 8:settings();break;case 9:update();break;}
+            switch(w){case 0:address();break;case 1:showHome();break;case 2:tabs();break;case 3:add();break;case 4:history();break;case 5:web.reload();break;case 6:if(web.canGoBack())web.goBack();else showHome();break;
+                case 7:boolean visible=toolbar.getVisibility()!=View.VISIBLE;toolbar.setVisibility(visible?View.VISIBLE:View.GONE);pointerMode=!visible;pointer.setVisibility(visible?View.GONE:View.VISIBLE);if(visible)menuButton.requestFocus();else web.requestFocus();break;
+                case 8:pointerMode=!pointerMode;pointer.setVisibility(pointerMode?View.VISIBLE:View.GONE);web.requestFocus();toast(pointerMode?"Cursor ativo":"Foco nativo ativo");break;
+                case 9:shieldDialog();break;case 10:settings();break;case 11:update();break;}
         }).setNegativeButton("Voltar",null).show();
     }
     @Override public void settings(){
@@ -281,7 +280,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         int k=e.getKeyCode();
         if(!atHome&&(k==KeyEvent.KEYCODE_MENU)){
-            if(e.getAction()==KeyEvent.ACTION_UP){if(fullView!=null){exitFullscreen();}else if(toolbar.getVisibility()==View.GONE){toolbar.setVisibility(View.VISIBLE);pointerMode=false;pointer.setVisibility(View.GONE);menuButton.requestFocus();}else browserMenu();}
+            if(e.getAction()==KeyEvent.ACTION_UP){if(fullView!=null){exitFullscreen();}else browserMenu();}
             return true;
         }
         if(!atHome&&web!=null){
@@ -294,7 +293,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             if(pointerMode&&pointer!=null){
                 boolean dir=k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN||k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT;
                 if(dir){if(e.getAction()==KeyEvent.ACTION_DOWN)pointer.move(k,e.getRepeatCount(),fullView!=null?fullView:web);return true;}
-                if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP){gestureUntil=SystemClock.elapsedRealtime()+900;pointer.click(fullView!=null?fullView:web);}return true;}
+                if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP){pointer.click(fullView!=null?fullView:web);}return true;}
             }else if(k==KeyEvent.KEYCODE_DPAD_DOWN&&e.getAction()==KeyEvent.ACTION_DOWN&&toolbar!=null&&toolbar.hasFocus()){
                 pointerMode=true;pointer.setVisibility(View.VISIBLE);web.requestFocus();return true;
             }
