@@ -1,0 +1,37 @@
+name: Ao Vivo - conferir filtros e preparar verificação local
+on:
+  push:
+    branches: [ao-vivo]
+    paths:
+      - '.github/workflows/ao-vivo-verificar.yml'
+      - 'Ao-Vivo/app/src/main/java/br/navegador/Rules.java'
+      - 'Ao-Vivo/tests/RulesTest.java'
+permissions:
+  contents: read
+jobs:
+  filtros:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercitar o índice e conferir a lista incorporada
+        run: |
+          cd Ao-Vivo
+          unzip -p ../apk/Navegador-Voz.apk assets/lista.txt | cmp - app/src/main/assets/lista.txt
+          bash tests/check.sh
+      - name: Obter biblioteca apksig do Google Maven para validação offline
+        run: |
+          set -eu
+          pkg=https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.7.3/apksig-8.7.3.jar
+          curl -fsSL --retry 3 "$pkg" -o apksig.jar
+          hash=$(curl -fsSL --retry 3 "$pkg.sha1" | cut -c1-40)
+          echo "$hash  apksig.jar" | sha1sum -c
+          sha256sum apksig.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apksig-google-maven
+          path: apksig.jar
+          retention-days: 1
+
