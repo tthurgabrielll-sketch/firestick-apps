@@ -3,6 +3,7 @@
   'use strict';
   if(window.__webTvRemote)return;
   window.__webTvRemote=true;
+  const FAST_TV=window.top===window&&window.__seeyouFastTv===true;
   const LIVE_ONLY=window.top===window&&window.__seeyouLiveOnly===true;
   const SELECT='button,a[href],input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[tabindex]:not([tabindex="-1"]),video[controls],iframe';
   const css='.webtv-focused{outline:3px solid #7df4ff!important;outline-offset:3px!important;scroll-margin-top:85px;scroll-margin-bottom:20px}html{scroll-behavior:auto!important}.webtv-media-error{position:fixed;inset:0;background:#101827ed;z-index:2147483647;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:18px;color:white;font:22px sans-serif}.webtv-media-error button{font:18px sans-serif;padding:12px 22px}';
@@ -44,6 +45,11 @@
     html[data-tv-live] [role=listbox] [role=option],html[data-tv-live] [role=grid] [role=row]{scroll-margin:4px!important;outline-offset:-3px!important}
     html[data-tv-live] .overflow-y-auto button.text-left .text-sm{font-size:18px!important}
 
+    /* Only the TV remote's right-hand guide uses a lightweight visual cursor while held.
+       The site's real focus is committed once at the end of the hold. */
+    [data-tv-fast-guide] .webtv-focused:not(.webtv-guide-cursor){outline:none!important;box-shadow:none!important}
+    [data-tv-fast-guide] .webtv-guide-cursor{outline:3px solid #7df4ff!important;outline-offset:-3px!important}
+    [data-tv-fast-guide] .group,[data-tv-fast-guide] .group *{transition:none!important;animation:none!important;backdrop-filter:none!important;will-change:auto!important}
     html[data-tv-live] .overflow-y-auto .group,html[data-tv-live] .overflow-y-auto .group *{transition:none!important;backdrop-filter:none!important}
     html[data-tv-live] .overflow-y-auto [role=button].group .animate-pulse{animation:none!important}
     /* The page hides carousel scrollbars. Restore a real proportional thumb, including
@@ -279,6 +285,24 @@
   function textInput(e){return !!e&&(e.isContentEditable||e.matches('textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])'));}
   // On a long press keep at most one pending move, even if WebView queues key events.
   let heldSince=0,heldDir='',lastGuide=0,pending=0,holdTimer=0,holdBox=null,holdKind='',guideIndex=new WeakMap();
+  let fastRow=null,fastBox=null;
+  function clearFastGuide(commit){
+    const row=fastRow,box=fastBox;
+    fastRow=fastBox=null;
+    if(row)row.classList.remove('webtv-guide-cursor');
+    if(box)box.removeAttribute('data-tv-fast-guide');
+    if(commit&&row&&row.isConnected&&box&&box.contains(row)&&!screenNode&&!modal()){
+      if(row.tabIndex<0)row.tabIndex=0;
+      try{row.focus({preventScroll:true});}catch(_){row.focus();}
+    }
+  }
+  function isFastChannel(row){return FAST_TV&&row&&doc().hasAttribute('data-tv-live')&&!row.matches('button.text-left,[data-category-id]');}
+  function showFastGuide(box,row){
+    if(fastRow===row)return;
+    if(fastRow)fastRow.classList.remove('webtv-guide-cursor');
+    if(fastBox!==box){if(fastBox)fastBox.removeAttribute('data-tv-fast-guide');fastBox=box;box.setAttribute('data-tv-fast-guide','');}
+    fastRow=row;row.classList.add('webtv-guide-cursor');
+  }
   const guideKind='[role=button].group,[role=row],[role=option],button.text-left';
   const channels='[role=button].group,[role=row],[role=option]';
   const column='.overflow-y-auto,[role=grid],[role=listbox],[data-tv-guide],[data-channel-list],[data-channels],[data-category-list]';
@@ -372,9 +396,9 @@
   function liveButton(){
     return liveNavControl();
   }
-  function stopRepeat(){
+  function stopRepeat(commit=false){
     if(pending)cancelAnimationFrame(pending);if(holdTimer)clearTimeout(holdTimer);
-    pending=0;holdTimer=0;heldDir='';holdBox=null;
+    pending=0;holdTimer=0;heldDir='';holdBox=null;clearFastGuide(commit);
   }
   function guideEligible(e){return e&&e.isConnected&&!e.disabled&&!e.hidden&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-hidden')!=='true'&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';}
   function advanceGuide(box,kind,row,dir,count,repeat){
@@ -382,37 +406,42 @@
     let idx=indexFor(box,kind),pos=idx.positions.get(row);
     if(pos===undefined){guideIndex.delete(box);idx=indexFor(box,kind);pos=idx.positions.get(row);}
     if(pos===undefined)return false;
-    const sign=dir==='up'?-1:1;let target=row;
+    const sign=dir==='up'?-1:1,fast=repeat&&isFastChannel(row);let target=row;
     for(let i=pos+sign,seen=0,moved=0;i>=0&&i<idx.rows.length&&seen<600&&moved<count;i+=sign,seen++){
-      const n=idx.rows[i];if(!guideEligible(n))continue;target=n;moved++;
+      const n=idx.rows[i];
+      if(fast){if(!n||!n.isConnected||n.disabled||n.hidden||n.getAttribute('aria-disabled')==='true'||n.getAttribute('aria-hidden')==='true')continue;}
+      else if(!guideEligible(n))continue;
+      target=n;moved++;
     }
     if(target===row){
       // Virtualized lists can mount the following window only after scrolling.
       const before=box.scrollTop,max=box.scrollHeight-box.clientHeight;
       if(repeat&&(sign>0?before<max-3:before>3)){
         box.scrollTop+=sign*Math.max(60,box.clientHeight*.65);
-        requestAnimationFrame(()=>{if(!heldDir||holdBox!==box)return;guideIndex.delete(box);const r=box.getBoundingClientRect(),x=Math.max(2,Math.min(innerWidth-2,(r.left+r.right)/2)),y=Math.max(2,Math.min(innerHeight-2,sign>0?r.bottom-8:r.top+8));const hit=document.elementFromPoint(x,y),n=rowIn(hit);if(n&&box.contains(n))focus(n);});
+        requestAnimationFrame(()=>{if(!heldDir||holdBox!==box)return;guideIndex.delete(box);const r=box.getBoundingClientRect(),x=Math.max(2,Math.min(innerWidth-2,(r.left+r.right)/2)),y=Math.max(2,Math.min(innerHeight-2,sign>0?r.bottom-8:r.top+8));const hit=document.elementFromPoint(x,y),n=rowIn(hit);if(n&&box.contains(n)){if(fast)showFastGuide(box,n);else focus(n);}});
         return true;
       }
       if(!repeat&&dir==='up'){const top=liveButton();if(top)return focus(top);}return false;
     }
+    if(fast&&!guideEligible(target))return false;
     const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
     const bottom=Math.min(innerHeight,bounds.bottom)-2,top=Math.max(0,bounds.top)+2;
     const delta=r.bottom>bottom?Math.ceil(r.bottom-bottom):r.top<top?Math.floor(r.top-top):0;
     if(delta)box.scrollTop+=delta;
+    if(fast){showFastGuide(box,target);return true;}
     if(target.tabIndex<0)target.tabIndex=0;
     try{target.focus({preventScroll:true});}catch(_){target.focus();}
     return document.activeElement===target;
   }
   function guideTick(){
     holdTimer=0;if(!heldDir||!holdBox||!holdBox.isConnected||screenNode||modal()){stopRepeat();return;}
-    const a=document.activeElement,row=rowIn(a);
+    const a=document.activeElement,row=fastRow&&fastRow.isConnected?fastRow:rowIn(a);
     if(!row||!holdBox.contains(row)){stopRepeat();return;}
     const held=performance.now()-heldSince;
     // Page-sized travel at long holds, but a short tap is always exactly one row.
     const count=held>2400?6:held>1200?4:held>550?2:1;
     lastGuide=performance.now();advanceGuide(holdBox,holdKind,row,heldDir,count,true);
-    if(heldDir)holdTimer=setTimeout(guideTick,held>1200?55:held>550?65:95);
+    if(heldDir)holdTimer=setTimeout(guideTick,isFastChannel(row)?(held>1200?90:held>550?95:110):(held>1200?55:held>550?65:95));
   }
   function guideStep(a,dir,repeat){
     if(!a||textInput(a)||screenNode)return false;
@@ -450,7 +479,7 @@
     if(!pending&&now-lastGuide>=85&&now-heldSince<280){pending=requestAnimationFrame(()=>{pending=0;if(!heldDir||holdBox!==box)return;lastGuide=performance.now();const current=rowIn(document.activeElement);if(current)advanceGuide(box,kind,current,dir,1,true);});}
     return true;
   }
-  addEventListener('blur',stopRepeat);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRepeat();});
+  addEventListener('blur',()=>stopRepeat());document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRepeat();});document.addEventListener('pointerdown',()=>{if(fastRow)stopRepeat();},true);
   function move(direction){
     const scope=screenNode||modal();let a=active();
     if(!a||(scope&&!scope.contains(a))||!visible(a)||!rect(a)){
@@ -511,7 +540,11 @@
     if(ev.defaultPrevented)return;
     if(ev.target&&ev.target.closest&&ev.target.closest('[role=combobox],[role=slider],[role=spinbutton]')&&(ev.key.startsWith('Arrow')||ev.key==='Enter'||ev.key==='Escape'))return;
     const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[ev.key];
-    if(!ev.repeat||heldDir!==direction)stopRepeat();
+    // Once a TV guide hold is active, ignore native repeat bursts before doing any DOM work.
+    if(FAST_TV&&ev.repeat&&direction&&heldDir===direction&&holdBox&&holdBox.isConnected&&isFastChannel(fastRow||rowIn(document.activeElement))){
+      ev.preventDefault();ev.stopImmediatePropagation();return;
+    }
+    if(!ev.repeat||heldDir!==direction)stopRepeat(true);
     if(direction&&!document.fullscreenElement&&
        guideStep(document.activeElement,direction,ev.repeat)){
       ev.preventDefault();ev.stopImmediatePropagation();return;
@@ -543,10 +576,11 @@
     }
   },true);
   document.addEventListener('keyup',ev=>{
-    if(ev.key==='ArrowUp'||ev.key==='ArrowDown')stopRepeat();
+    if(ev.key==='ArrowUp'||ev.key==='ArrowDown')stopRepeat(true);
     if((ev.key==='Enter'||ev.key==='Select')&&consumedEnter){ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=false;}
   },true);
   window.__webtvBack=function(){
+    stopRepeat();
     if(mediaErrorPanel){hideMediaError(true);if(screenNode)leaveCinema();return true;}
     if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return true;}
     armedUntil=0;
@@ -732,3 +766,4 @@
   install();scheduleCatalogRestore();document.addEventListener('DOMContentLoaded',()=>{install();viewport();scheduleCatalogRestore();if(!initial){const e=first();if(e){initial=true;focus(e);}}},{once:true});
   if(document.readyState!=='loading'){const e=first();if(!initial&&e){initial=true;focus(e);}}
 })();
+

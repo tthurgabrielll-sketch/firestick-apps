@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
     private RemoteFilterStore filters;
     private final AtomicLong blocked=new AtomicLong();
     private String navJs="",adJs="",lastSafe=WebPolicy.HOME;
-    private boolean liveOnly;
+    private boolean liveOnly, fastTv;
     private boolean early,loading=true,closed,scanning,pressure,cleanupPending,checkingMedia,backBusy,started;
     private long errorEpoch=0,menuDown=0;
     private final Runnable releaseBack=()->backBusy=false;
@@ -40,12 +40,16 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         liveOnly="br.com.seeyou.aovivo".equals(getPackageName());
+        UiModeManager ui=(UiModeManager)getSystemService(Context.UI_MODE_SERVICE);
+        fastTv=(ui!=null&&ui.getCurrentModeType()==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+            ||getPackageManager().hasSystemFeature("android.software.leanback")
+            ||("Amazon".equalsIgnoreCase(Build.MANUFACTURER)&&Build.MODEL.startsWith("AFT"));
         tv.updates.Updates.start(this);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
         filters=new RemoteFilterStore(getApplicationContext());
-        navJs=(liveOnly?"window.__seeyouLiveOnly=true;\n":"")+asset("tv-navigation.js");adJs=asset("ad-cosmetic.js");
+        navJs=(fastTv?"window.__seeyouFastTv=true;\n":"")+(liveOnly?"window.__seeyouLiveOnly=true;\n":"")+asset("tv-navigation.js");adJs=asset("ad-cosmetic.js");
         web=new WebView(this);web.setBackgroundColor(Color.BLACK);web.setFocusable(true);web.setFocusableInTouchMode(true);
         root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);
@@ -202,7 +206,9 @@ public final class MainActivity extends Activity {
     private int px,py;
     private boolean pointerScrollBusy=false;
     private long pointerScrollAt=0;
+    private final Runnable pointerHover=()->{if(pointer!=null)dispatchPointerHover();};
     private void stopPointer(){
+        handler.removeCallbacks(pointerHover);
         if(pointer!=null){root.removeView(pointer);pointer=null;}
         pointerScrollBusy=false;pointerScrollAt=0;
     }
@@ -218,10 +224,17 @@ public final class MainActivity extends Activity {
         px=root.getWidth()/2;py=root.getHeight()/2;movePointer(0,0);
         Toast.makeText(this,"Setas movem • OK clica • Voltar desliga o ponteiro",Toast.LENGTH_SHORT).show();
     }
-    private void movePointer(int dx,int dy){
+    private void movePointer(int dx,int dy){movePointer(dx,dy,false);}
+    private void movePointer(int dx,int dy,boolean deferHover){
         px=Math.max(1,Math.min(root.getWidth()-2,px+dx));
         py=Math.max(1,Math.min(root.getHeight()-2,py+dy));
         pointer.setX(px-pointer.getLayoutParams().width/2f);pointer.setY(py-pointer.getLayoutParams().height/2f);
+        handler.removeCallbacks(pointerHover);
+        if(deferHover){handler.postDelayed(pointerHover,140);return;}
+        dispatchPointerHover();
+    }
+    private void dispatchPointerHover(){
+        if(pointer==null||web==null)return;
         View target=custom!=null?fullScreen:web;
         long now=SystemClock.uptimeMillis();
         MotionEvent hover=MotionEvent.obtain(now,now,MotionEvent.ACTION_HOVER_MOVE,px,py,0);
@@ -247,7 +260,7 @@ public final class MainActivity extends Activity {
         }else{
             int rep=e.getRepeatCount();int step=Math.min(Math.max(16,root.getWidth()/22),Math.max(12,root.getWidth()/85)+rep*3);
             boolean edge=(up&&py<=step+2)||(down&&py>=root.getHeight()-step-3);
-            movePointer(left?-step:right?step:0,up?-step:down?step:0);
+            movePointer(left?-step:right?step:0,up?-step:down?step:0,fastTv&&(up||down)&&rep>0&&custom==null);
             // Let the web layer scroll the actual panel under the pointer, not only the screen edge.
             long now=SystemClock.uptimeMillis();
             if((up||down)&&rep>0&&custom==null&&web!=null&&!pointerScrollBusy&&now-pointerScrollAt>=65){
@@ -360,3 +373,4 @@ public final class MainActivity extends Activity {
         if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(null);}catch(RuntimeException ignored){}}
         if(web!=null){root.removeView(web);web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
+
