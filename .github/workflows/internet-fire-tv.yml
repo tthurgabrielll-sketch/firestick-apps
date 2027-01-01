@@ -48,7 +48,7 @@ jobs:
           BT="$ANDROID_HOME/build-tools/35.0.0"
           APK=Internet-Fire-TV/app/build/outputs/apk/release/app-release-unsigned.apk
           "$BT/aapt2" dump badging "$APK" | tee badging.txt
-          grep -F "sdkVersion:'22'" badging.txt
+          grep -E "(^|[[:space:]])(minSdkVersion|sdkVersion):'22'" badging.txt
           grep -F "targetSdkVersion:'34'" badging.txt
           grep -F "versionCode='105'" badging.txt
           keytool -genkeypair -keystore /tmp/audit-key.jks -storepass audit123 -keypass audit123 -alias audit -dname CN=Audit -keyalg RSA -keysize 2048 -validity 2
