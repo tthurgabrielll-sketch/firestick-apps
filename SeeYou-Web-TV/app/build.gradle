@@ -7,11 +7,26 @@ android {
         applicationId = liveOnly ? 'br.com.seeyou.aovivo' : 'br.com.seeyou.webtv'
         minSdk 22
         targetSdk 34
-        versionCode = liveOnly ? 1 : 15
-        versionName = liveOnly ? '1.0.0' : '1.8.1'
+        versionCode = liveOnly ? 1 : 16
+        versionName = liveOnly ? '1.0.0' : '1.9.0'
         manifestPlaceholders = [appLabel: liveOnly ? 'SeeYou Ao Vivo' : 'SeeYou', appIcon: liveOnly ? '@mipmap/ic_seeyou_live' : '@mipmap/ic_seeyou_site', appBanner: liveOnly ? '@drawable/seeyou_live_banner' : '@drawable/seeyou_site_banner']
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
 
+
+// Verify the Android view, remote events and editor before producing a release.
+// These dependencies are only used on the build host.
+android.testOptions.unitTests.includeAndroidResources = true
+android.testOptions.unitTests.all {
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    testLogging { events 'passed', 'failed'; exceptionFormat 'full' }
+}
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    dependsOn 'testDebugUnitTest'
+}

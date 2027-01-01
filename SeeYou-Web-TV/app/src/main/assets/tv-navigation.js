@@ -262,6 +262,7 @@
   // Probe visible rows only. A guide can contain thousands of offscreen controls.
   function liveTargets(){
     const found=new Set();
+    const search=liveSearch();if(search)found.add(search);
     for(const e of document.querySelectorAll('header button,nav button,[role=banner] a'))found.add(e);
     // Retain visible standalone actions next to the guide, including filtering and fullscreen.
     for(const e of outsideGuideControls()){if(valid(e)&&visible(e))found.add(e);if(found.size>100)break;}
@@ -521,7 +522,7 @@
         requestAnimationFrame(()=>{if(!heldDir||holdBox!==box)return;guideIndex.delete(box);const r=box.getBoundingClientRect(),x=Math.max(2,Math.min(innerWidth-2,(r.left+r.right)/2)),y=Math.max(2,Math.min(innerHeight-2,sign>0?r.bottom-8:r.top+8));const hit=document.elementFromPoint(x,y),n=rowIn(hit);if(n&&box.contains(n)){if(fast)showFastGuide(box,n);else focus(n);}});
         return true;
       }
-      if(!repeat&&dir==='up'){const top=liveButton();if(top)return focus(top);}return false;
+      if(!repeat&&dir==='up'){const top=liveSearch()||liveButton();if(top)return focus(top);}return false;
     }
     const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
     const bottom=Math.min(innerHeight,bounds.bottom)-2,top=Math.max(0,bounds.top)+2;
@@ -547,7 +548,37 @@
     lastGuide=performance.now();advanceGuide(holdBox,holdKind,row,heldDir,count,true);
     if(heldDir)holdTimer=setTimeout(guideTick,isFastChannel(row)?(held>1200?90:held>550?95:110):(held>1200?55:held>550?65:95));
   }
+  // A bounded snapshot of the already rendered guide. Android handles all scrolling
+  // and selection locally. No network requests, stream URLs or native JS interface.
+  function liveSearch(){
+    const fields=document.querySelectorAll('input[type="search"],input[placeholder],input[aria-label]');
+    let fallback=null;
+    for(const input of fields){
+      if(input.closest('[role=dialog]')||!textInput(input)||!valid(input))continue;
+      if(/cana(?:l|is)|channel/i.test([input.placeholder,input.getAttribute('aria-label')].join(' ')))return input;
+      if(input.type==='search'&&!input.closest('header,nav,[role=banner]'))fallback=input;
+    }
+    return fallback;
+  }
+  function liveSearchKeys(a,dir){
+    if(!doc().hasAttribute('data-tv-live')||screenNode||modal()||document.fullscreenElement)return false;
+    if(a&&textInput(a)&&a===liveSearch()){
+      if(dir==='down'){
+        const first=firstGuideItem(true);
+        if(first)focus(first);
+        return true;
+      }
+      if(dir==='up')return focus(liveButton());
+      return false;
+    }
+    if(dir==='down'&&a&&a.matches('button,a,[role=tab]')&&a===liveButton()){
+      const field=liveSearch();
+      if(field)return focus(field);
+    }
+    return false;
+  }
   function guideStep(a,dir,repeat,burst=false){
+    if(a&&!repeat&&(textInput(a)||dir==='down'&&a.closest('nav,header,[role=banner]'))&&liveSearchKeys(a,dir))return true;
     if(!a||textInput(a)||screenNode)return false;
     if(!doc().hasAttribute('data-tv-live')){
       const candidate=a.closest('.overflow-y-auto [role=button].group');
@@ -565,7 +596,7 @@
       if(repeat)return true;
       if(dir==='left'&&isChannel)return switchColumn(false);
       if(dir==='right'&&!isChannel)return switchColumn(true);
-      if(dir==='left'&&!isChannel){const ar=rect(row), br=box.getBoundingClientRect();if(ar){const options=liveTargets()||[];let best=null,cost=Infinity;for(const e of options){if(e===row||e.closest(column)||!valid(e)||!visible(e))continue;const r=rect(e);if(!r||r.right>br.left+4||r.bottom<=ar.top||r.top>=ar.bottom)continue;const d=br.left-r.right;if(d<cost){cost=d;best=e;}}if(best)return focus(best);}return false;}
+      if(dir==='left'&&!isChannel){const search=liveSearch();if(search)return focus(search);const ar=rect(row), br=box.getBoundingClientRect();if(ar){const options=liveTargets()||[];let best=null,cost=Infinity;for(const e of options){if(e===row||e.closest(column)||!valid(e)||!visible(e))continue;const r=rect(e);if(!r||r.right>br.left+4||r.bottom<=ar.top||r.top>=ar.bottom)continue;const d=br.left-r.right;if(d<cost){cost=d;best=e;}}if(best)return focus(best);}return false;}
       if(dir==='right'&&isChannel){
         const action=outsideGuideControls().find(e=>(isWatch(e)||isFull(e))&&valid(e)&&visible(e));
         if(action)return focus(action);
@@ -877,6 +908,118 @@
     panel.append(retry,back);document.body.append(panel);mediaErrorPanel=panel;focus(retry);
   },true);
   addEventListener('playing',ev=>{if(failedMedia===ev.target)hideMediaError(false);},true);
+  if(FAST_TV){
+    let serial=0, table=null, pending=null;
+    let requestedGroup='', requestedAt=0;
+    const clean=(s,max=112)=>String(s||'').replace(/\s+/g,' ').trim().slice(0,max);
+    const catName=e=>{
+      const label=clean(e.getAttribute('aria-label')||e.firstElementChild&&e.firstElementChild.textContent);
+      return (label||clean(e.textContent)).replace(/^canais\s*\|\s*/i,'');
+    };
+    const nameOf=e=>clean(e.firstElementChild&&e.firstElementChild.classList.contains('w-64')?
+      e.firstElementChild.textContent:e.getAttribute('aria-label')||e.getAttribute('title')||
+      (e.querySelector('[data-channel-name],.text-sm.font-semibold')||e).textContent);
+    const identity=e=>[e.getAttribute('data-channel-id')||e.getAttribute('data-id')||e.id||'',nameOf(e)].join('\n');
+    function nowPlaying(row){
+      const cell=row.children[1];
+      if(!cell)return '';
+      const block=cell.querySelector('[aria-current="true"],[data-current="true"]')||cell.firstElementChild||cell;
+      const lines=block.querySelectorAll('p');
+      return clean(lines.length?[lines[0].textContent,lines[1]&&lines[1].textContent].filter(Boolean).join('  ·  '):block.textContent,130);
+    }
+    function available(){
+      return doc().hasAttribute('data-tv-live')&&!screenNode&&!document.fullscreenElement&&!modal()&&
+        !document.hidden&&(!document.querySelector('[data-tv-screen]'));
+    }
+    const usable=e=>e&&e.isConnected&&!e.hidden&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&
+      e.getAttribute('aria-hidden')!=='true'&&!e.closest('[hidden],[inert],[aria-hidden=true]');
+    function setSearch(s){
+      const input=liveSearch();
+      if(!input||input.readOnly)return false;
+      if(input.value!==s){
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,s);
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      return true;
+    }
+    function readGuide(){
+      const input=liveSearch();
+      let rows=Array.from(document.querySelectorAll(channelCandidates)).filter(usable);
+      if(!rows.length){
+        const first=firstGuideItem(true);
+        const box=first&&guideBox(first);
+        if(box)rows=Array.from(box.querySelectorAll(rowSelector(first))).filter(usable);
+      }
+      const cats=Array.from(document.querySelectorAll('.overflow-y-auto button.text-left,[data-tv-guide] button.text-left,[data-category-id]')).filter(usable);
+      // Don't hide a loader, login prompt or unrecognized layout with an empty overlay.
+      if(!rows.length&&!input)return null;
+      if(!rows.length&&!cats.length&&!input.value)return null;
+      if(rows.length>4000||cats.length>300)return {state:'unsupported'};
+      const groupNames=cats.map(catName);
+      let active=cats.findIndex(c=>c.matches('[aria-current=true],[aria-selected=true],[aria-pressed=true],[data-state=active]'));
+      if(active<0)active=groupNames.indexOf(requestedGroup);
+      if(active<0)active=cats.indexOf(category);
+      if(requestedGroup&&Date.now()-requestedAt<2400&&
+        (active>=0&&groupNames[active]!==requestedGroup||!rows.length))return null;
+      const entries=rows.map(row=>[nameOf(row),nowPlaying(row)]);
+      if(rows.length&&!entries[0][0])return {state:'unsupported'};
+      table={serial:++serial,rows,cats,groupNames,keys:rows.map(identity)};
+      pending=null;
+      return {state:'ready',serial,groups:groupNames,active:Math.max(0,active),items:entries,term:input?clean(input.value,80):''};
+    }
+    window.__tvGuide=(op,version,index,term)=>{
+      if(op==='release'){
+        table=pending=null;
+        return true;
+      }
+      if(op==='menu'){
+        table=pending=null;
+        return available()&&focus(liveButton());
+      }
+      if(!available())return null;
+      if(op==='read')return readGuide();
+      if(!table||version!==table.serial)return {state:'stale'};
+      if(op==='search'){
+        const query=clean(term,80);
+        return {state:setSearch(query)?'changed':'local'};
+      }
+      if(op==='category'){
+        const target=table.cats[index];
+        if(!usable(target)||catName(target)!==table.groupNames[index]||!valid(target))return {state:'stale'};
+        const field=liveSearch();
+        if(field&&field.value)setSearch('');
+        if(!usable(target)||catName(target)!==table.groupNames[index])return {state:'stale'};
+        requestedGroup=catName(target);requestedAt=Date.now();
+        channel=channelMemory=null;
+        category=target;categoryMemory=token(target);
+        target.click();
+        return {state:'changed'};
+      }
+      if(op==='prepare'){
+        const row=table.rows[index];
+        if(!usable(row)||identity(row)!==table.keys[index]||!valid(row))return {state:'stale'};
+        stopRepeat();
+        if(row.tabIndex<0)row.tabIndex=0;
+        row.focus({preventScroll:true});
+        if(!usable(row)||document.activeElement!==row||identity(row)!==table.keys[index])return {state:'stale'};
+        pending={row,key:table.keys[index],at:Date.now()};
+        table=null;
+        return {state:'prepared'};
+      }
+      return null;
+    };
+    // Preserve WebView's user activation. Android forwards one Enter pair after
+    // prepare. Recheck the same element even if the page renders between the two.
+    window.addEventListener('keydown',ev=>{
+      if(!pending)return;
+      const choice=pending;pending=null;
+      if(ev.key!=='Enter'&&ev.key!=='Select')return;
+      ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=true;
+      if(!ev.repeat&&Date.now()-choice.at<2000&&available()&&document.activeElement===choice.row&&
+         usable(choice.row)&&identity(choice.row)===choice.key&&valid(choice.row))choice.row.click();
+    },true);
+  }
   let pointerBox=null;
   window.__webtvPointerScroll=function(x,y,dir,force=false,speed=1){const xx=Math.max(1,Math.min(innerWidth-2,x*innerWidth)),yy=Math.max(1,Math.min(innerHeight-2,y*innerHeight)),e=document.elementFromPoint(xx,yy);let box=guideBox(e);
     if(!box)for(let p=e;p&&p!==document.body;p=p.parentElement){if(p.scrollHeight>p.clientHeight+4&&/auto|scroll/.test(getComputedStyle(p).overflowY)){box=p;break;}}
