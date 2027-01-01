@@ -1,4 +1,4 @@
-# Ao Vivo — Navegador Voz 2.4.4 (reconstrução experimental)
+# Ao Vivo — Navegador Voz 2.4.5 (reconstrução experimental)
 
 Projeto Android para TV, a partir do APK Navegador Voz 2.3 fornecido pelo usuário. O código-fonte foi recuperado e ajustado; não é o projeto original exato. Distribuição autorizada pelo usuário.
 
@@ -38,6 +38,14 @@ Projeto Android para TV, a partir do APK Navegador Voz 2.3 fornecido pelo usuár
 - Testes Chromium verificam ordem, navegação D-pad até a barra e volta, ativação, atalhos editáveis e layout 1080p, 720p e celular. O Fire TV físico não foi testado.
 - Restante das proteções e meta de 70 MB preservados.
 
+## 2.4.5
+
+- Validação mais rápida das listas internas. Comparação em JVM de desktop com os 154.267 registros da 2.4.4 produziu resultados idênticos.
+- Menos buscas repetidas na página, sondagem de vídeo a cada 10 s, processamento de imagens do BRFlix TV em uma passagem. Mantém atalho e filtros do YouTube.
+- Stream Verde fecha o widget e oculta a sobreposição específica do gato identificada por texto e posição, mesmo sem X. Testado com exemplos locais. Não modifica permissões ou assinaturas.
+- Cada OK produz um toque completo. Dois toques no vídeo HTML5 acessível em até 450 ms solicitam tela cheia. Players externos ou com controles sobrepostos dependem do site.
+- Testes em Chromium com vídeo sintético 1080p e 4K. Sem teste físico no Fire TV.
+
 ## Compilação
 
 JDK 17, Android SDK 35, Gradle 8.9:
@@ -45,8 +53,8 @@ JDK 17, Android SDK 35, Gradle 8.9:
 gradle --no-daemon :app:assembleDebug
 ```
 A versão entregue foi compilada manualmente com javac, D8 e apktool, reaproveitando DEX de dependências e recursos do APK original. A compilação completa por Gradle não foi concluída no ambiente; o código Java recompilou com sucesso. A assinatura de teste é separada da original.
-Pacote: br.navegador.voz.recuperado, versionCode 6, minSdk 24, targetSdk 34.
-Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1, 2.4.2 ou 2.4.3 assinada com a mesma chave; não substitui automaticamente o beta original.
+Pacote: br.navegador.voz.recuperado, versionCode 7, minSdk 24, targetSdk 34.
+Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1, 2.4.2 2.4.3 ou 2.4.4 assinada com a mesma chave; não substitui automaticamente o beta original.
 
 ## Validação e limites
 
