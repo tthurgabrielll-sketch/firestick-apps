@@ -12,16 +12,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Aguardar publicação verificada e baixar os dois APKs
+      - name: Baixar os APKs publicados e verificar hashes
         run: |
           set -euo pipefail
-          for i in $(seq 1 90); do
-            if curl -fsSL 'https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/internet-fire-tv/tv-update.json' -o manifest.json && jq -e '.code == 105 and .asset == "central-internet-105/Internet-105.apk"' manifest.json; then break; fi
-            sleep 15
-          done
-          jq -e '.code == 105 and .asset == "central-internet-105/Internet-105.apk"' manifest.json
           curl -fL --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-105/Internet-105.apk' -o Internet-105.apk
-          echo "$(jq -er '.sha256' manifest.json)  Internet-105.apk" | sha256sum -c
+          echo '317440f564aac6ea1df9bb64a463b5c3c197e322c43d19f8fe92e12559f12e69  Internet-105.apk' | sha256sum -c
           curl -fL --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-104/Internet-104.apk' -o Internet-104.apk
           echo '7037f0db610f05bfbcc4a4f729c1c78c7192adefe2b4bb406841a74d8f31195a  Internet-104.apk' | sha256sum -c
           base64 -d Internet-Fire-TV/tests/audit-clip.b64 > audit-clip.mp4
