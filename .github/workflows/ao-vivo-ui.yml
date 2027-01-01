@@ -1,0 +1,29 @@
+name: Ao Vivo - interface simulada
+on:
+  push:
+    branches: [ao-vivo]
+    paths: ['Ao-Vivo/app/src/main/assets/**','Ao-Vivo/tests/ui.py','.github/workflows/ao-vivo-ui.yml']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verificar a grade, foco, a navegação e o script de proteção
+        run: |
+          python3 -m venv ambiente
+          ambiente/bin/pip install -q playwright==1.52.0
+          export CHROMIUM=$(command -v google-chrome)
+          export PREVIEW="$PWD/grade.png"
+          ambiente/bin/python Ao-Vivo/tests/ui.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grade
+          path: grade.png
+          retention-days: 2
+

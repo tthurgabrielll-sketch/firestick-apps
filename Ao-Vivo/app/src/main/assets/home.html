@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Navegador</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box;margin:0}
+body{height:100vh;overflow:hidden;color:#fbfdff;background:radial-gradient(ellipse at 5% 3%,#143f68,transparent 59%),radial-gradient(ellipse at 100% 90%,#1a2347,transparent 62%),#071323;font:400 3vh/1.2 Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center}
+main{width:143vh;max-width:88vw}
+header,footer,.status,.tip{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:4.8vh}
+#h{font-size:13vh;line-height:1;font-weight:300;letter-spacing:-.6vh;font-variant-numeric:tabular-nums}
+.date{text-align:right}
+#d{font-size:3.3vh;font-weight:500;white-space:nowrap}
+#d:first-letter{text-transform:uppercase}
+.status{justify-content:flex-end;color:#a4dcda;font-size:2.5vh;margin-top:1.4vh}
+.status svg{width:2.9vh;margin-right:1vh}
+#g{display:grid;grid-template-columns:repeat(4,1fr);grid-gap:2.45vh}
+a{position:relative;overflow:hidden;height:25.2vh;border:.48vh solid transparent;border-radius:2.65vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(130deg,var(--light),var(--dark));box-shadow:0 .7vh 2vh #0003,inset 0 .12vh .2vh #fff4;font-size:3.1vh;color:white;font-weight:600;text-decoration:none;transition:box-shadow .15s,transform .15s}
+a:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 10% -10%,#ffffff25,transparent 66%);pointer-events:none}
+a:focus{outline:none;border-color:white;transform:scale(1.055);z-index:1;box-shadow:0 0 0 .38vh #122039,0 0 0 .73vh #85cef9,0 1.6vh 3vh #0008}
+a b{font-size:9.6vh;display:flex;align-items:center;justify-content:center;height:11.6vh;margin-bottom:1.65vh;letter-spacing:-.6vh;font-weight:800;line-height:1}
+b svg{height:9.3vh;width:10.7vh}
+a:first-child b svg{height:8.4vh}
+a:nth-child(6),a:nth-child(7){font-size:2.95vh;white-space:nowrap}
+footer{border-top:1px solid #ffffff21;margin-top:4.7vh;padding-top:2.5vh;justify-content:center;color:#cbdaef;font-size:2.55vh}
+kbd{color:white;background:#ffffff12;font:600 2.2vh Roboto,Arial,sans-serif;padding:.55vh 1vh;border:1px solid #ffffff52;border-radius:.75vh;margin-right:1.45vh}
+@media (max-aspect-ratio:6/5){
+main{max-width:92vw}#g{grid-gap:1.4vw}a{font-size:3.4vw;height:24vw;border-radius:2.8vw;border-width:.5vw}
+a b{font-size:9vw;height:12vw;letter-spacing:-.5vw;margin-bottom:1vw}b svg,a:first-child b svg{width:10vw;height:9vw}
+a:nth-child(6),a:nth-child(7){font-size:2.65vw}#h{font-size:11vw;letter-spacing:-.5vw}#d{font-size:3.4vw}.status,footer{font-size:2.8vw}.status svg{width:3vw}kbd{font-size:2.3vw;margin-right:1.3vw}
+a:focus{box-shadow:0 0 0 .3vw #88ccfe}
+}
+#g{max-height:59.85vh;overflow-y:auto;overflow-x:hidden;padding:3.5vh 2vh;margin:-3.5vh -2vh;scroll-behavior:smooth;scroll-padding-block:3.5vh;scrollbar-width:none}
+#g::-webkit-scrollbar{display:none}
+#g a{min-width:0} a span{max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+b img{height:9vh;width:9vh;object-fit:contain}
+footer{justify-content:space-between;font-size:2.15vh}
+#add{height:6.1vh;min-height:30px;font-size:2.5vh;padding:0 2vh;border-radius:1.4vh;flex:none;background:#164977}
+#add[hidden]{display:none}
+body{overflow-x:hidden}
+@media (prefers-reduced-motion:reduce){#g{scroll-behavior:auto}a{transition:none}}
+</style>
+<main>
+<header>
+<div id="h"></div>
+<div class="date"><div id="d"></div><div class="status">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 3 5v6c0 6 6 10 9 11 3-1 9-5 9-11V5z"/><path d="m8 11 3 3 5-6"/></svg>
+<span id="q">0 bloqueios nesta sessão</span></div></div>
+</header>
+<nav id="g" aria-label="Atalhos"></nav>
+<footer><span><kbd>☰ &nbsp; MENU</kbd>Opções e favoritos • Segure para limpar o cache</span><a id="add" href="app://adicionar">+ Adicionar atalho</a></footer>
+</main>
+<script>
+const icons=[
+'<svg viewBox="0 0 60 60" fill="none" stroke="white" stroke-width="5.5" stroke-linecap="round"><circle cx="25" cy="25" r="19"/><path d="m39 39 16 16"/></svg>',
+'G',
+'<svg viewBox="0 0 72 60"><rect x="1" y="6" width="70" height="48" rx="13" fill="white"/><path d="M30 18v24L50 30z" fill="#dc152d"/></svg>',
+'<svg viewBox="0 0 60 60" fill="white"><path fill-rule="evenodd" d="M11 4H55V36L42 49H31L22 57H15V49H5V15ZM15 9V39H24V47L32 39H42L50 31V9Z"/><path d="M25 16h5v14h-5zm12 0h5v14h-5z"/></svg>',
+'<svg viewBox="0 0 64 60" fill="white"><path fill-rule="evenodd" d="M2 6h60v48H2zM22 15v30l24-15zM6 10h6v7H6zm0 11h6v7H6zm0 11h6v7H6zm0 11h6v7H6zM52 10h6v7h-6zm0 11h6v7h-6zm0 11h6v7h-6zm0 11h6v7h-6z"/></svg>',
+'M¹','M²',
+'<svg viewBox="0 0 60 60" fill="white"><circle cx="30" cy="30" r="27"/><path fill="#08713e" d="M30 18 42 27 37 41H23L18 27Z M19 7 30 3 41 7 30 11Z M5 20 12 29 8 40 3 31Z M55 20 48 29 52 40 57 31Z M13 48 24 47 30 57Z M47 48 36 47 30 57Z"/></svg>'];
+const S=[
+['Pesquisar','app://buscar','#187eb2','#0d547c'],
+['Google','https://www.google.com','#3776d8','#214ca0'],
+['YouTube','https://www.youtube.com','#e92036','#ae0b24'],
+['Twitch','https://www.twitch.tv','#8c53ec','#5425aa'],
+['PobreFlix','https://www.pobreflixtv.support','#d1392d','#931813'],
+['Multicanais HD','https://multicanaishd.solutions','#197ad4','#082862'],
+['Multicanais IM','https://multicanais.im','#b452bc','#632583'],
+['FuteMAX','https://futemax.consulting','#0c9865','#05603d']];
+const grid=document.getElementById('g');
+const add=document.getElementById('add');
+let f=0,priv=false,previous=0;
+function tile(name,href,id,index){
+ const style=S[id]||S[1+(index%7)],link=document.createElement('a'),b=document.createElement('b'),label=document.createElement('span');
+ link.href=href;link.style.setProperty('--light',style[2]);link.style.setProperty('--dark',style[3]);
+ b.setAttribute('aria-hidden','true');
+ if(id>=0&&icons[id])b.innerHTML=icons[id];else b.textContent=(Array.from(name)[0]||'?').toUpperCase();
+ label.textContent=name;link.appendChild(b);link.appendChild(label);
+ link.addEventListener('focus',()=>{previous=f=index});
+ grid.appendChild(link);
+}
+function focusAt(index){
+ const a=grid.children;
+ if(!priv&&index===a.length){f=index;add.focus();return}
+ f=Math.max(0,Math.min(a.length-1,index));const el=a[f];el.focus();
+ const view=grid.getBoundingClientRect(),r=el.getBoundingClientRect(),gap=innerHeight*.035;
+ if(r.bottom>view.bottom-gap)grid.scrollTop+=r.bottom-view.bottom+gap;
+ else if(r.top<view.top+gap)grid.scrollTop-=view.top-r.top+gap;
+}
+function render(items,index){
+ grid.textContent='';tile(S[0][0],S[0][1],0,0);
+ items.forEach(([name,id],i)=>tile(name,'app://site/'+(i+1),id>0?id:-1,i+1));
+ focusAt(index);
+}
+function badge(i,data){
+ const el=grid.children[i];if(!el)return;
+ const b=el.firstChild,img=new Image();img.onload=()=>{b.textContent='';b.appendChild(img)};
+ img.src='data:image/png;base64,'+data;
+}
+function privateHome(){
+ priv=true;add.hidden=true;document.getElementById('d').textContent='Sessão privada';
+}
+function mv(x){
+ const n=grid.children.length;
+ if(f===n){if(x<0)focusAt(previous);return}
+ if(x===4&&f+4>=n&&Math.floor(f/4)<Math.floor((n-1)/4)){focusAt(n-1);return}
+ if(f+x>=n&&x>0&&!priv){focusAt(n);return}
+ if(f+x>=0&&f+x<n)focusAt(f+x);
+}
+function ok(){const el=grid.children[f]||add;if(!el.hidden)el.click()}
+function st(v,r){document.getElementById('q').textContent=v+(v===1?' bloqueio':' bloqueios')+' • '+r+(r===1?' desvio':' desvios')}
+add.addEventListener('focus',()=>{f=grid.children.length});
+S.forEach(([n,u],i)=>tile(n,u,i,i));focusAt(0);
+function t(){const n=new Date();document.getElementById('h').textContent=n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});if(!priv)document.getElementById('d').textContent=n.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}
+t();setInterval(t,30000);
+</script></html>
+
+
