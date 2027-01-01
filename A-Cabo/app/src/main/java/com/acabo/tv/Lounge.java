@@ -119,7 +119,7 @@ final class Lounge {
     // Load only linear television at launch. Films/episodes are indexed when their tab is entered.
     Set<Integer> fresh=new HashSet<>();boolean early=false;
     for(int i:order){if(stopped)break;if(Catalog.kind(Catalog.PICKS[i])!=0)continue;try{
-      String p=Catalog.PICKS[i];List<M3u.Channel> cached=a.catalog.cached(p);if(cached.isEmpty())continue;a.hub.apply(p,cached);sources.put(i,new Unified.Source(i,Catalog.kind(p),cached));if(a.catalog.fresh(p))fresh.add(i);
+      String p=Catalog.PICKS[i];List<M3u.Channel> cached=a.catalog.cached(p,true);if(cached.isEmpty())continue;a.hub.apply(p,cached);sources.put(i,new Unified.Source(i,Catalog.kind(p),cached));if(a.catalog.fresh(p))fresh.add(i);
       if(first.isEmpty()&&!early&&(i==1||i==16)){List<Item> provisional=buildIndex();if(provisional.stream().anyMatch(x->x.kind()==0&&x.c.name.equals("Globo SP"))){publish(provisional,false);early=true;}}
     }catch(Exception ignored){}}
     if(!sources.isEmpty()){List<Item> merged=buildIndex();publish(merged,true);}
@@ -138,6 +138,11 @@ final class Lounge {
        if(!combined.isEmpty())publish(combined,false);
      }
      a.ui.post(()->{if(stopped||a.destroyed)return;vodStarted=true;vodIndexLoading=false;for(int n:vodOrder)fetch(n,false);changed();});
+     // Mixed live/VOD M3Us were parsed in live-only mode at startup. Recover their media entries now.
+     indexer.schedule(()->{for(int n:order){if(stopped||!vodStarted)break;String path=Catalog.PICKS[n];if(Catalog.kind(path)!=0)continue;try{
+       List<M3u.Channel> full=a.catalog.cached(path,false);if(full.isEmpty())continue;a.hub.apply(path,full);sources.put(n,new Unified.Source(n,0,full));
+     }catch(Exception ignored){}}
+     if(!stopped&&vodStarted&&!sources.isEmpty())publish(buildIndex(),true);},5,TimeUnit.SECONDS);
    });
  }
  void releaseVodCatalog(){
@@ -147,7 +152,7 @@ final class Lounge {
    List<Item> onlyLive=new ArrayList<>();for(Item i:items)if(i.kind()==0)onlyLive.add(i);
    items=onlyLive;indexView=new CatalogView(onlyLive);seriesIndex.clear();
    for(int n:vodOrder){loaded.remove(n);freshUntil.remove(n);}
-   indexer.execute(()->{if(!vodStarted)for(int n:vodOrder)sources.remove(n);});
+   indexer.execute(()->{if(!vodStarted){for(int n:vodOrder)sources.remove(n);for(Unified.Source src:sources.values())if(src.hint==0)src.channels.removeIf(c->Unified.kind(c,0)!=Unified.LIVE);}});
    android.util.Log.i("ACabo","VOD index released while watching live");
  }
  void trimMemory(boolean severe){
@@ -166,7 +171,7 @@ final class Lounge {
  void fetch(int i,boolean force){
     if(stopped||!force&&freshUntil.getOrDefault(i,0L)>System.currentTimeMillis()||!pending.add(i))return;
     jobs.execute(()->{
-      List<M3u.Channel> channels=null;boolean stale=false;try{String p=Catalog.PICKS[i];Catalog.Result result=a.catalog.load(p,force);channels=result.channels;stale=result.stale;a.hub.apply(p,channels);}catch(Exception ignored){}
+      List<M3u.Channel> channels=null;boolean stale=false;try{String p=Catalog.PICKS[i];Catalog.Result result=a.catalog.load(p,force,!vodStarted&&Catalog.kind(p)==0);channels=result.channels;stale=result.stale;a.hub.apply(p,channels);}catch(Exception ignored){}
       final List<M3u.Channel> got=channels;final boolean isStale=stale;if(stopped)return;
       indexer.execute(()->{
         if(got!=null)sources.put(i,new Unified.Source(i,Catalog.kind(Catalog.PICKS[i]),got));
@@ -198,7 +203,7 @@ final class Lounge {
     String key=url+"|"+size;
     if(key.equals(view.getTag())&&view.getDrawable()!=null)return;
     view.setImageDrawable(null);if(size==120)view.setBackgroundColor(Color.TRANSPARENT);view.setTag(key);
-    if(url==null||(!url.startsWith("https://")&&!url.startsWith("http://"))||images.isShutdown())return;
+    if(url==null||url.length()>4096||(!url.startsWith("https://")&&!url.startsWith("http://"))||images.isShutdown())return;
     if(imageFailure.getOrDefault(key,0L)>System.currentTimeMillis())return;
     Bitmap hit=cache.get(key);if(hit!=null){if(size==120)view.setBackgroundColor(0xff203b41);view.setImageBitmap(hit);return;}
     synchronized(loading){List<java.lang.ref.WeakReference<ImageView>> waiting=loading.get(key);if(waiting!=null){for(java.lang.ref.WeakReference<ImageView> ref:waiting)if(ref.get()==view)return;waiting.removeIf(ref->ref.get()==null);if(waiting.size()<24)waiting.add(new java.lang.ref.WeakReference<>(view));return;}waiting=new ArrayList<>();waiting.add(new java.lang.ref.WeakReference<>(view));loading.put(key,waiting);}

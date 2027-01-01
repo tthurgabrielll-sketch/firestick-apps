@@ -29,6 +29,7 @@ final class ChannelPolicy {
  static boolean directConfirmed(String n){return n.matches("(?:x ?sports?|xports|globo sp|sbt(?: nacional)?|adeso tv|araruna tv|aratu on|axn|band ?sports|band ?news|bem mais tv|canal do boi|telecine(?: .*)?|sony(?: .*)?|antes|a e|records|nick(?: online|elodeon)?|nickelodeon(?: online)?|globo novelas|ge fast|com brasil)");}
  static boolean sports(String n){return n.matches(".*\\b(?:tennis|tenis|atp|wta|real madrid|red bull|nfl|nhl|nba|milan tv|espn|x ?sports?|band ?sports|spor ?tv|premiere|combate)\\b.*");}
  static boolean extraConfirmed(String n){return n.matches(".*\\b(?:discovery|dreamworks|food network|suspense|telecine|cinema|movies|filmes)\\b.*");}
+ static boolean reportedLinear(M3u.Channel c){String n=label(c);return openConfirmed(n)||directConfirmed(n)||sports(n)||n.matches("(?:discovery(?: .*)?|dreamworks|food network|filmes suspense)");}
  static int rank(M3u.Channel c){String n=label(c);if(openConfirmed(n))return 100;if(directConfirmed(n))return 110;if(sports(n))return 130;if(extraConfirmed(n))return 150;return 1000;}
  static int sourceRank(int index,M3u.Channel c){
    String n=label(c);

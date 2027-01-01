@@ -107,8 +107,9 @@ jobs:
             adb shell am force-stop com.acabo.tv
             adb shell am start -n com.acabo.tv/.MainActivity
             sleep 12
-            adb shell dumpsys activity activities | grep "mResumedActivity.*com.acabo.tv"
             adb logcat -b crash -d
+            adb logcat -d -s ACabo:I AndroidRuntime:E
+            adb shell dumpsys activity activities | grep "mResumedActivity.*com.acabo.tv"
             bash A-Cabo/tests/catalog-ui.sh
 
       - name: Capturas do Fire TV emulado

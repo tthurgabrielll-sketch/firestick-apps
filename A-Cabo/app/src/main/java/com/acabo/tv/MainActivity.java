@@ -22,6 +22,7 @@ import java.util.concurrent.*;
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public final class MainActivity extends Activity {
     static final int BG=0xff080d14, PANEL=0xff131e2a, CARD=0xff1a2937, WHITE=0xfff2f7f8, MUTED=0xffaabec6, ACCENT=0xff69e4d0;
+    static boolean crashLoggerInstalled;
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
     Catalog catalog; Availability availability; boolean unifiedLive; List<M3u.Channel> unifiedChannels=new ArrayList<>(); LinearLayout home, body; FrameLayout root; TextView heading,status; EditText search;
@@ -34,6 +35,9 @@ public final class MainActivity extends Activity {
     int playbackToken=0;long tuneDeadline=0;final Set<String> autoTried=new HashSet<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Record fatal class without URLs/credentials and delegate normally to Android's handler.
+        final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
+        if(previous!=null&&!crashLoggerInstalled){crashLoggerInstalled=true;Context app=getApplicationContext();Thread.setDefaultUncaughtExceptionHandler((thread,error)->{try{StackTraceElement[] stack=error.getStackTrace();String message=error.getClass().getSimpleName()+(stack.length==0?"":" — "+stack[0].getClassName()+"."+stack[0].getMethodName());android.util.Log.e("ACabo","Fatal "+message);app.getSharedPreferences("preferences",0).edit().putString("lastFatal",message).commit();}catch(Throwable ignored){}previous.uncaughtException(thread,error);});}
         immersive();catalog=new Catalog(this);settings=getSharedPreferences("preferences",0);
         favorites=new HashSet<>(settings.getStringSet("favorites",new HashSet<>()));excludedDefaults=new HashSet<>(settings.getStringSet("excludedDefaults",new HashSet<>()));availability=new Availability(this);
         hub=new Hub(this);selectedPath=catalog.lastPath();build();try{paths=catalog.localPaths();}catch(Exception ignored){} try{RefreshJob.schedule(this);}catch(RuntimeException ex){android.util.Log.w("ACabo","Agendamento indisponível",ex);}if(getIntent().getBooleanExtra("live",false))load(selectedPath,false);else{unifiedLive=true;selectedPath="unified/live";}lounge=new Lounge(this);

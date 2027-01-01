@@ -20,6 +20,7 @@ final class Diagnostics {
         if(a.lounge!=null)summary+="\n\nListas: "+a.lounge.sourceStatus();
         Runtime vm=Runtime.getRuntime();long used=(vm.totalMemory()-vm.freeMemory())/1048576,max=vm.maxMemory()/1048576;
         summary+="\nMemória Java: "+used+" / "+max+" MB"+"\nQualidade: "+PlaybackFactory.QUALITY[a.qualityMode()];
+        String fatal=a.settings.getString("lastFatal","");if(!fatal.isEmpty())summary+="\nÚltimo encerramento: "+fatal;
         String memory=a.settings.getString("memoryNotice","");if(!memory.isEmpty())summary+="\n"+memory;
         String[] names=new String[report.size()];for(int i=0;i<report.size();i++){M3u.Channel c=report.get(i);names[i]=c.name+"  •  "+a.availability.state(c)+"  ("+a.availability.usable(c)+"/"+c.streams.size()+")";}
         AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("Diagnóstico de canais").setMessage(summary)

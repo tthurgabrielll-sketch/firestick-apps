@@ -77,18 +77,20 @@ final class Catalog {
         Result(List<M3u.Channel> c,boolean s){channels=c;stale=s;}
     }
     boolean fresh(String path){File f=new File(cache,key(path)+".m3u");return f.exists()&&System.currentTimeMillis()-updated(path)<TTL;}
-    List<M3u.Channel> cached(String path)throws IOException{if(!validPath(path))return Collections.emptyList();File f=new File(cache,key(path)+".m3u");if(!f.exists())return Collections.emptyList();return parseFile(f,path);}
-    Result load(String path,boolean force)throws IOException{
+    List<M3u.Channel> cached(String path)throws IOException{return cached(path,false);}
+    List<M3u.Channel> cached(String path,boolean liveOnly)throws IOException{if(!validPath(path))return Collections.emptyList();File f=new File(cache,key(path)+".m3u");if(!f.exists())return Collections.emptyList();return parseFile(f,path,liveOnly);}
+    Result load(String path,boolean force)throws IOException{return load(path,force,false);}
+    Result load(String path,boolean force,boolean liveOnly)throws IOException{
         if(!validPath(path))throw new IOException("Lista inválida");
         File f=new File(cache,key(path)+".m3u");
         synchronized(PATH_LOCKS.computeIfAbsent(path,p->new Object())){
-            if(!force&&f.exists()&&System.currentTimeMillis()-updated(path)<TTL)return new Result(parseFile(f,path),false);
+            if(!force&&f.exists()&&System.currentTimeMillis()-updated(path)<TTL)return new Result(parseFile(f,path,liveOnly),false);
             HttpURLConnection connection=null;
             try {
                 connection=connect(source(path));String etag=prefs.getString("etag:"+path,"");
                 if(!path.endsWith(".json")&&f.exists()&&!etag.isEmpty())connection.setRequestProperty("If-None-Match",etag);
                 int code=connection.getResponseCode();
-                if(code==304&&f.exists()){prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).apply();f.setLastModified(System.currentTimeMillis());return new Result(parseFile(f,path),false);}
+                if(code==304&&f.exists()){prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).apply();f.setLastModified(System.currentTimeMillis());return new Result(parseFile(f,path,liveOnly),false);}
                 if(code!=200)throw new IOException("HTTP "+code);
                 // Stream large lists to disk; never allocate a second giant String/byte[] for ordinary M3U.
                 File temp=File.createTempFile("incoming",".tmp",cache);
@@ -102,20 +104,20 @@ final class Catalog {
                         try(OutputStream out=new FileOutputStream(temp)){out.write(list.getBytes(StandardCharsets.UTF_8));}
                     }
                     if(!isM3u(temp))throw new IOException("Resposta não é M3U");
-                    List<M3u.Channel> cs=parseFile(temp,path);if(cs.isEmpty())throw new IOException("Lista remota vazia");
+                    List<M3u.Channel> cs=parseFile(temp,path,liveOnly);if(cs.isEmpty()&&!liveOnly)throw new IOException("Lista remota vazia");
                     synchronized(LOCK){if(!temp.renameTo(f))throw new IOException("Falha ao gravar cache");evict(f);}
                     String newTag=connection.getHeaderField("ETag");
                     prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).putString("etag:"+path,newTag==null?"":newTag).apply();return new Result(cs,false);
                 }finally{temp.delete();}
-            }catch(IOException e){if(f.exists())return new Result(parseFile(f,path),true);throw e;}
+            }catch(IOException e){if(f.exists())return new Result(parseFile(f,path,liveOnly),true);throw e;}
             finally{if(connection!=null)connection.disconnect();}
         }
     }
     private static boolean isM3u(File f)throws IOException{
         try(InputStream in=new FileInputStream(f)){byte[] header=new byte[1024];int n=in.read(header);return n>0&&new String(header,0,n,StandardCharsets.UTF_8).replace("\uFEFF","").trim().startsWith("#EXTM3U");}
     }
-    private static List<M3u.Channel> parseFile(File f,String path)throws IOException{
-        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){int hint=kind(path);return M3u.parse(r,source(path),c->hint!=0||Unified.kind(c,0)!=Unified.LIVE||ChannelPolicy.allowed(c));}
+    private static List<M3u.Channel> parseFile(File f,String path,boolean liveOnly)throws IOException{
+        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){int hint=kind(path);return M3u.parse(r,source(path),c->{if(hint!=0)return !liveOnly;int k=Unified.kind(c,0);return k==Unified.LIVE?ChannelPolicy.allowed(c):!liveOnly;});}
     }
     List<String> paths(boolean refresh)throws IOException{
         File f=new File(cache,"catalog.txt");

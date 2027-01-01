@@ -58,7 +58,7 @@ final class Unified {
     static int kind(M3u.Channel c,int hint){
         String g=norm(c.group); 
         if(EPISODE.matcher(c.name).find())return SERIES;
-        if((hint==LIVE&&!preferred(c).isEmpty())||g.matches(".*\\b(?:canais|channels|ao vivo|live tv|noticias|news|esportes|sports|tv aberta|regional|religioso)\\b.*"))return LIVE;
+        if((hint==LIVE&&(!preferred(c).isEmpty()||ChannelPolicy.reportedLinear(c)))||g.matches(".*\\b(?:canais|channels|ao vivo|live tv|noticias|news|esportes|sports|tv aberta|regional|religioso)\\b.*"))return LIVE;
         boolean series=g.matches(".*\\b(?:series|serie|seriados|tv shows|anime|animes|dorama|doramas|novelas|temporadas)\\b.*"), film=g.matches(".*\\b(?:filme|filmes|movies|vod|cinema|acervo)\\b.*");
         if(hint==LIVE){
             // Genres such as "Filmes e Séries" in linear IPTV are not VOD by themselves.
