@@ -70,4 +70,4 @@ O botão VPN na Home ou Configurações pede confirmação e autorização Andro
 - Compatibilidade de instalação a partir de API 22; API 26/28 protegidas, notificação VPN e verificação de certificado legadas. A WebView antiga pode não suportar sites modernos.
 - Diagnóstico HTML5 e mensagem explícita quando o YouTube exige verificação de conta; não contorna a exigência do servidor.
 - Confirmação de destino externo para reduzir cliques que abrem outra página. O escudo de rede permanece ligado.
-- Teste de instalação e media controlada no Android API 25 antes da assinatura Central.
+- Instalação, filtros e carregamento do vídeo verificados no Android API 25 (execuções 53132420139 e 53132970660); a reprodução por D-Pad ficou inconclusiva devido a diálogos do Android e falha do Pixel Launcher do emulador. A validação integral do player controlado é executada na API 30 antes da assinatura Central.
