@@ -14,6 +14,13 @@ final class FilterStore {
     FilterStore(Context c){this.c=c.getApplicationContext();try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){current.read(r);}catch(IOException ignored){}}
     boolean blocks(String url,String page){return current.blocks(url,page);}
     int count(){return current.size();}
+    static FilterEngine diskRules(Context context){
+        File dir=new File(context.getFilesDir(),"filters");
+        FilterEngine next=new FilterEngine();
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(context.getAssets().open("seed_filters.txt"),"UTF-8"))){next.read(r);}catch(IOException ignored){}
+        for(int i=0;i<SOURCES.length;i++){File f=new File(dir,i+".txt");try(BufferedReader r=new BufferedReader(new FileReader(f))){next.read(r);}catch(IOException ignored){}}
+        return next;
+    }
     private void loadCached(File dir){
         FilterEngine next=new FilterEngine();
         try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){next.read(r);}catch(IOException ignored){}

@@ -37,6 +37,12 @@ public class PolicyTest {
         ok(!Urls.navigationAllowed("https://site.com","https://random.site.com/a",false,false,false));
         ok(!Urls.navigationAllowed("","https://site.com/a",false,false,false));
         ok(Urls.navigationAllowed("","https://site.com/a",false,true,false));
+        ok(f.blocksDomain("a.ads.example.com"));ok(!f.blocksDomain("allow.ads.example.com"));ok(!f.blocksDomain("youtube.com"));ok(!f.blocksDomain("tracker.example.net"));
+        byte[] dns=new byte[]{0x12,0x34,1,0,0,1,0,0,0,0,0,0,3,'a','d','s',7,'e','x','a','m','p','l','e',3,'c','o','m',0,0,1,0,1};
+        byte[] ip=new byte[28+dns.length];ip[0]=0x45;DnsPacket.put(ip,2,ip.length);ip[9]=17;ip[12]=10;ip[13]=111;ip[15]=2;ip[16]=10;ip[17]=111;ip[19]=1;DnsPacket.put(ip,20,32100);DnsPacket.put(ip,22,53);DnsPacket.put(ip,24,8+dns.length);System.arraycopy(dns,0,ip,28,dns.length);
+        DnsPacket p=DnsPacket.parse(ip,ip.length);ok(p!=null&&p.name.equals("ads.example.com"));ok(p.port==32100);
+        byte[] nx=p.error(3);ok((nx[3]&15)==3&&p.validResponse(nx));byte[] reply=p.reply(nx);ok(DnsPacket.checksum(reply,0,20)==0&&DnsPacket.u16(reply,22)==32100);ok(reply[15]==1&&reply[19]==2);
+        ok(DnsPacket.parse(ip,ip.length-1)==null);ip[40]=(byte)0xc0;ok(DnsPacket.parse(ip,ip.length)==null);
         System.out.println("PASS: "+checks+" testes de política");
     }
 }

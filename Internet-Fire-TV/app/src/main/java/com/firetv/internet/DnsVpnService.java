@@ -1,0 +1,106 @@
+package com.firetv.internet;
+
+import android.app.*;
+import android.content.*;
+import android.net.VpnService;
+import android.os.*;
+import android.system.OsConstants;
+import java.io.*;
+import java.net.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import javax.net.ssl.HttpsURLConnection;
+
+/** VPN DNS split tunnel. Only DNS to the virtual resolver is routed here; no TLS interception or remote traffic tunnel. */
+public final class DnsVpnService extends VpnService {
+    static volatile boolean active=false,starting=false;
+    static final AtomicInteger blocked=new AtomicInteger();
+    private volatile boolean running;
+    private volatile FilterEngine rules=new FilterEngine();
+    private ParcelFileDescriptor tun;
+    private Thread reader;
+    private ThreadPoolExecutor pool;
+    private ScheduledExecutorService refresh;
+    private final AtomicInteger failures=new AtomicInteger();
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private static final String CHANNEL="internet_dns",STOP="com.firetv.internet.STOP_DNS";
+    @Override public int onStartCommand(Intent i,int flags,int startId){
+        if(i!=null&&STOP.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(running||starting)return START_NOT_STICKY;
+        starting=true;
+        try{
+            notification();
+            Builder b=new Builder().setSession("Internet • DNS protegido").setMtu(9000).setBlocking(true)
+                .addAddress("10.111.0.2",32).addRoute("10.111.0.1",32).addDnsServer("10.111.0.1")
+                .allowFamily(OsConstants.AF_INET6).addAllowedApplication(getPackageName());
+            tun=b.establish();
+            if(tun==null)throw new IOException("VPN consent required");
+            try(java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("seed_filters.txt"),"UTF-8"))){rules.read(r);}catch(IOException ignored){}
+            blocked.set(0);failures.set(0);running=true;active=true;starting=false;
+            pool=new ThreadPoolExecutor(2,4,15,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(40),new ThreadPoolExecutor.AbortPolicy());
+            refresh=Executors.newSingleThreadScheduledExecutor();
+            refresh.scheduleWithFixedDelay(()->{if(running)rules=FilterStore.diskRules(this);},0,10,TimeUnit.MINUTES);
+            reader=new Thread(this::readLoop,"internet-dns-tun");reader.start();
+        }catch(Exception e){starting=false;stopSelf();}
+        return START_NOT_STICKY;
+    }
+    private void notification(){
+        NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Proteção DNS do Internet",NotificationManager.IMPORTANCE_LOW));
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,DnsVpnService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Internet • Proteção DNS").setContentText("VPN local apenas do navegador").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Desativar",stop).build()).build();
+        startForeground(102,n);
+    }
+    private void readLoop(){
+        ParcelFileDescriptor fd=tun;if(fd==null)return;
+        FileInputStream in=new FileInputStream(fd.getFileDescriptor());FileOutputStream out=new FileOutputStream(fd.getFileDescriptor());
+        byte[] data=new byte[9216];
+        try{
+            while(running){
+                int n=in.read(data);if(n<0)break;
+                DnsPacket packet=DnsPacket.parse(data,n);if(packet==null)continue;
+                try{pool.execute(()->handle(packet,out));}catch(RejectedExecutionException e){write(out,packet.reply(packet.error(2)));}
+            }
+        }catch(IOException ignored){}finally{if(running)main.post(this::stopSelf);}
+    }
+    private void handle(DnsPacket p,FileOutputStream out){
+        if(!running)return;
+        byte[] answer;
+        if(rules.blocksDomain(p.name)){blocked.incrementAndGet();answer=p.error(3);}
+        else {
+            answer=resolve(p.q);
+            if(!p.validResponse(answer)){answer=p.error(2);if(failures.incrementAndGet()>=4)main.post(this::stopSelf);}
+            else failures.set(0);
+        }
+        write(out,p.reply(answer));
+    }
+    private void write(FileOutputStream out,byte[] packet){
+        if(!running)return;
+        try{synchronized(out){out.write(packet);}}catch(IOException ignored){}
+    }
+    private byte[] resolve(byte[] q){
+        HttpsURLConnection conn=null;
+        try{
+            // Numeric address avoids recursive DNS lookup. Platform TLS certificate verification remains enabled.
+            conn=(HttpsURLConnection)new URL("https://1.1.1.1/dns-query").openConnection(Proxy.NO_PROXY);
+            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(3500);conn.setReadTimeout(3500);
+            conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setUseCaches(false);
+            conn.setRequestProperty("Accept","application/dns-message");conn.setRequestProperty("Content-Type","application/dns-message");
+            conn.setFixedLengthStreamingMode(q.length);
+            try(OutputStream out=conn.getOutputStream()){out.write(q);}
+            if(conn.getResponseCode()!=200)return null;
+            String type=conn.getContentType();if(type==null||!type.toLowerCase(java.util.Locale.ROOT).startsWith("application/dns-message"))return null;
+            try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[2048];for(int n;(n=in.read(b))!=-1;){if(out.size()+n>DnsPacket.MAX_DNS)return null;out.write(b,0,n);}return out.toByteArray();
+            }
+        }catch(Exception e){return null;}finally{if(conn!=null)conn.disconnect();}
+    }
+    @Override public void onRevoke(){stopSelf();}
+    @Override public void onDestroy(){
+        running=false;active=false;starting=false;
+        if(refresh!=null)refresh.shutdownNow();if(pool!=null)pool.shutdownNow();
+        if(tun!=null)try{tun.close();}catch(IOException ignored){}tun=null;
+        if(reader!=null)reader.interrupt();stopForeground(true);super.onDestroy();
+    }
+}

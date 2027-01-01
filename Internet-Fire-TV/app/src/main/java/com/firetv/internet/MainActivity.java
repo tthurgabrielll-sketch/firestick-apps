@@ -35,6 +35,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private View fullView;
     private WebChromeClient.CustomViewCallback fullCallback;
     private BookmarkStore store;
+    private SiteIcons icons;
     private FilterStore filters;
     private CacheManager cache;
     private CentralUpdater updater;
@@ -50,12 +51,13 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private final Runnable clock=new Runnable(){public void run(){if(home!=null)home.tick();ui.postDelayed(this,60000-System.currentTimeMillis()%60000);}};
     private final Runnable maintenance=new Runnable(){public void run(){measure(false);ui.postDelayed(this,CACHE_INTERVAL);}};
     private final Runnable shieldCounter=new Runnable(){public void run(){
+        if(home!=null)home.updateProtection();
         if(web!=null&&foreground&&!atHome){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
         ui.postDelayed(this,1000);
     }};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        immersive();store=new BookmarkStore(this);filters=new FilterStore(this);cache=new CacheManager(this);updater=new CentralUpdater(this);
+        immersive();store=new BookmarkStore(this);icons=new SiteIcons(this);filters=new FilterStore(this);cache=new CacheManager(this);updater=new CentralUpdater(this);
         shield=store.prefs.getBoolean("shield",true);if(!store.prefs.getBoolean("shield_v101",false)){shield=true;store.prefs.edit().putBoolean("shield",true).putBoolean("shield_v101",true).apply();}agent=store.prefs.getString("agent","Mobile");shieldJs=readAsset("shield.js");
         root=new FrameLayout(this);root.setBackgroundColor(TvUi.BG);getWindow().setStatusBarColor(TvUi.BG);getWindow().setNavigationBarColor(TvUi.BG);setContentView(root);tabs.add(new Tab());
         if(state!=null){
@@ -84,7 +86,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void showHome(){
         exitFullscreen();atHome=true;pointerMode=false;
         if(web!=null){pauseMedia();web.onPause();web.pauseTimers();}
-        root.removeAllViews();home=new HomeView(this,store,this);root.addView(home,new FrameLayout.LayoutParams(-1,-1));
+        root.removeAllViews();home=new HomeView(this,store,icons,this);root.addView(home,new FrameLayout.LayoutParams(-1,-1));
     }
     private void showBrowser(){
         atHome=false;home=null;pointerMode=true;
@@ -159,7 +161,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }
         @Override public void onPageFinished(WebView v,String url){
             if(v!=web)return;
-            if(Urls.web(url)){currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
+            if(Urls.web(url)){icons.fetchVisited(url);currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
             if(shield)v.evaluateJavascript(shieldJs,null);CookieManager.getInstance().flush();measure(false);
         }
         @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
@@ -175,6 +177,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }
     }
     private final class ChromeClient extends WebChromeClient{
+        @Override public void onReceivedIcon(WebView v,Bitmap icon){if(v==web&&icon!=null)icons.remember(v.getUrl(),icon);}
         @Override public boolean onCreateWindow(WebView v,boolean dialog,boolean gesture,Message result){blocked.incrementAndGet();return false;}
         @Override public boolean onJsAlert(WebView v,String u,String m,JsResult r){if(!shield)return false;blocked.incrementAndGet();r.cancel();return true;}
         @Override public boolean onJsConfirm(WebView v,String u,String m,JsResult r){if(!shield)return false;blocked.incrementAndGet();r.cancel();return true;}
@@ -210,6 +213,17 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             shield=!shield;store.prefs.edit().putBoolean("shield",shield).apply();if(!atHome){hibernate(false);showBrowser();}renderShield();
         }).setNegativeButton("Fechar",null).show();
     }
+    @Override public void search(String query){if(!query.trim().isEmpty())navigate(Urls.address(query));}
+    @Override public void google(){navigate("https://www.google.com/");}
+    @Override public void vpn(){
+        boolean running=DnsVpnService.active||DnsVpnService.starting;
+        String message=running?"A camada VPN DNS do navegador está ativa. Domínios bloqueados: "+DnsVpnService.blocked.get()+". Desativar agora?":"A VPN local filtra somente DNS do Internet. As consultas permitidas são enviadas por HTTPS à Cloudflare (1.1.1.1). Não altera seu IP público, não intercepta HTTPS e pode substituir outra VPN ativa. Alguns anúncios na mesma origem, inclusive em vídeo, ainda podem aparecer.";
+        new AlertDialog.Builder(this).setTitle("Proteção VPN DNS").setMessage(message).setPositiveButton(running?"Desativar":"Ativar",(d,w)->{
+            if(running){stopService(new Intent(this,DnsVpnService.class));return;}
+            try{Intent consent=android.net.VpnService.prepare(this);if(consent!=null)startActivityForResult(consent,702);else startVpn();}catch(Exception e){toast("VPN não disponível neste Fire OS");}
+        }).setNegativeButton("Cancelar",null).show();
+    }
+    private void startVpn(){try{startForegroundService(new Intent(this,DnsVpnService.class));toast("Iniciando proteção DNS…");}catch(Exception e){toast("Não foi possível iniciar a VPN");}}
     @Override public void address(){editText("Endereço ou pesquisa",atHome?"":tabs.get(active).url,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,s->{if(!s.trim().isEmpty())navigate(Urls.address(s));});}
     private interface Value{void set(String s);}
     private void editText(String title,String initial,int type,Value callback){
@@ -262,20 +276,20 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }).setNegativeButton("Voltar",null).show();
     }
     @Override public void settings(){
-        String[] items={"User-Agent: "+agent,"Escudo: "+(shield?"Ativo":"Desligado"),"Atualizar filtros • "+filters.count()+" regras","Cache: "+mb(cache.cacheBytes)+" / 70 MB","Limpar cache agora","Apagar dados de sites (pode desconectar)","Central • Verificar atualização"};
+        String[] items={"User-Agent: "+agent,"Escudo: "+(shield?"Ativo":"Desligado"),"Atualizar filtros • "+filters.count()+" regras","Cache: "+mb(cache.cacheBytes)+" / 70 MB","Limpar cache agora","Apagar dados de sites (pode desconectar)","Central • Verificar atualização","Proteção VPN DNS: "+(DnsVpnService.active?"Ativa":"Desativada")};
         new AlertDialog.Builder(this).setTitle("Configurações").setItems(items,(d,w)->{
             switch(w){case 0:String[] agents={"Mobile","Desktop","TV"};new AlertDialog.Builder(this).setTitle("User-Agent").setSingleChoiceItems(agents,Arrays.asList(agents).indexOf(agent),(ad,i)->{agent=agents[i];store.prefs.edit().putString("agent",agent).apply();if(web!=null){applyAgent();web.reload();}ad.dismiss();}).setNegativeButton("Voltar",null).show();break;
                 case 1:shieldDialog();break;case 2:filters.refresh(true,()->ui.post(()->toast("Filtros ativos: "+filters.count())));toast("Verificando listas…");break;
                 case 3:measure(false);new AlertDialog.Builder(this).setTitle("Armazenamento").setMessage("Cache: "+mb(cache.cacheBytes)+" MB\nPerfil WebView: "+mb(cache.profileBytes)+" MB\nDados de origem: "+mb(cache.quotaUsage)+" MB\nLogin e preferências persistentes ficam preservados.").setPositiveButton("OK",null).show();break;
                 case 4:measure(true);break;
                 case 5:new AlertDialog.Builder(this).setTitle("Apagar dados de sites?").setMessage("Isso pode desconectar contas. Favoritos serão mantidos.").setPositiveButton("Apagar",(a,b)->{WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(value->CookieManager.getInstance().flush());measure(true);toast("Dados de sites removidos");}).setNegativeButton("Cancelar",null).show();break;
-                case 6:update();break;}
+                case 6:update();break;case 7:vpn();break;}
         }).setNegativeButton("Voltar",null).show();
     }
     private static String mb(long n){return String.format(Locale.US,"%.1f",n/(1024d*1024));}
     private void measure(boolean force){if(cache==null||isDestroyed())return;cache.check(web,force,cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
     @Override public void update(){updater.check();}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==701)updater.permissionResult();}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==701)updater.permissionResult();if(request==702&&result==RESULT_OK)startVpn();}
     private void toast(String s){if(!isFinishing())Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         int k=e.getKeyCode();
@@ -310,5 +324,5 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override protected void onStop(){foreground=false;pauseMedia();if(web!=null){web.onPause();web.pauseTimers();}CookieManager.getInstance().flush();super.onStop();}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=TRIM_MEMORY_RUNNING_LOW){for(int i=0;i<tabs.size();i++)if(i!=active)tabs.get(i).snapshot=null;measure(false);if(atHome)hibernate(false);}}
     @Override protected void onSaveInstanceState(Bundle b){ArrayList<String> urls=new ArrayList<>();for(Tab t:tabs)urls.add(t.url);b.putStringArrayList("urls",urls);b.putInt("active",active);b.putBoolean("home",atHome);super.onSaveInstanceState(b);}
-    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);hibernate(false);filters.close();cache.close();updater.close();super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);hibernate(false);filters.close();cache.close();updater.close();icons.close();super.onDestroy();}
 }

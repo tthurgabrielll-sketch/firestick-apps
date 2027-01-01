@@ -1,5 +1,5 @@
 # Internet — Fire TV Stick
-Navegador Android nativo original, versionName 1.0.1, versionCode 101, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
+Navegador Android nativo original, versionName 1.1.0, versionCode 102, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
 
 ## Estrutura
 - `app/src/main/AndroidManifest.xml`: launcher TV, landscape, intents da Central e instalador.
@@ -40,8 +40,14 @@ Favoritos fornecidos pelo usuário não foram validados em condições reais e p
 ## Testes
 ```sh
 mkdir -p /tmp/internet-tests
-javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine}.java tests/PolicyTest.java
+javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine,DnsPacket}.java tests/PolicyTest.java
 java -cp /tmp/internet-tests com.firetv.internet.PolicyTest
 node --check app/src/main/assets/shield.js
 ```
 Teste físico do Fire Stick, login e reprodução em todos os sites, efetividade dos filtros em YouTube, e stress prolongado de cache exigem validação no aparelho.
+
+## Tela inicial 1.1.0
+Pesquisa diretamente no Google (ou URL digitada), cartões horizontais dos favoritos preservados e atalhos inferiores. Os favicons são obtidos das páginas visitadas (WebView ou favicon.ico da própria origem HTTPS, sem terceiros); até estarem disponíveis, são usados símbolos/iniciais locais. Não se conecte a todos os favoritos automaticamente ao abrir a Home.
+
+## VPN DNS opcional
+O botão VPN na Home ou Configurações pede confirmação e autorização Android. VpnService limita o túnel à aplicação Internet e somente ao endereço virtual DNS IPv4 10.111.0.1; o restante do tráfego não é tunelado. Bloqueia domínios usando as regras globais locais; DNS permitido é enviado ao resolver Cloudflare 1.1.1.1 por HTTPS, com validação TLS normal, sem registro de consultas pelo app. Não altera IP público e não descriptografa sites. Pode substituir outra VPN ativa do dispositivo. Suporta consultas DNS UDP IPv4; DNS TCP, DNS privado/sobre HTTPS próprio de páginas, conexões por IP, CNAME e anúncios na mesma origem não são completamente filtrados. Quatro falhas consecutivas do resolver encerram a VPN para restaurar navegação; o escudo WebView continua. Esta função exige teste físico no Fire OS e consentimento do usuário.
