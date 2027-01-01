@@ -1,0 +1,39 @@
+name: A Cabo 2 - assinar versão de teste
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/central-cabo-preview.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  teste:
+    if: github.ref == 'refs/heads/main'
+    environment: central-firetv
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency:
+      group: central-a-cabo-2
+      cancel-in-progress: false
+    env:
+      BRANCH: a-cabo-2
+      BUILD: '53059664724'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verificar compilação bem-sucedida e pacote
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh preparar
+      - name: Assinar com certificado da versão instalada
+        if: env.READY == 'yes'
+        env:
+          RECOVERY: ${{ secrets.CENTRAL_RECOVERY_PEM }}
+        run: bash central-tv/assinar.sh assinar
+      - name: Publicar somente na branch a-cabo-2
+        if: env.READY == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash central-tv/assinar.sh publicar
