@@ -63,6 +63,11 @@ adb("reverse","tcp:8765","tcp:8765")
 adb("shell","wm","size","1280x720",check=False);adb("shell","wm","density","160",check=False)
 adb("shell","input","keyevent","82",check=False)
 adb("install","-r","Internet-104.apk")
+open_url("http://10.0.2.2:8765/fixture")
+time.sleep(2)
+adb("install","-r","Internet-105.apk")
+assert "versionCode=105" in adb("shell","dumpsys","package","com.firetv.internet").stdout
+with lock: events.clear()
 report={}
 try:
     open_url(base+"/fixture")
@@ -102,7 +107,7 @@ try:
     for label in ["youtube-watch-before","youtube-watch-after-click","youtube-watch-after-wait"]:
         file=OUT/(label+".xml")
         xml=file.read_text(errors="ignore") if file.exists() else ""
-        report[label]={"player_pause_control":bool(re.search(r'(?i)(?:text|content-desc)="[^"]*(?:pause|pausar)[^"]*"',xml)), "time_labels":re.findall(r'\b\d{1,2}:\d{2}\b',xml), "title_visible":"me at the zoo" in xml.lower(), "explicit_error":bool(re.search(r'(?i)(video unavailable|an error occurred|vídeo indisponível|ocorreu um erro)',xml))}
+        report[label]={"account_verification_required": bool(re.search(r"(?i)confirm you.re not a bot|sign in to confirm|confirme que voc",xml)), "player_pause_control":bool(re.search(r'(?i)(?:text|content-desc)="[^"]*(?:pause|pausar)[^"]*"',xml)), "time_labels":re.findall(r'\b\d{1,2}:\d{2}\b',xml), "title_visible":"me at the zoo" in xml.lower(), "explicit_error":bool(re.search(r'(?i)(video unavailable|an error occurred|vídeo indisponível|ocorreu um erro)',xml))}
     (OUT/"media-metrics.txt").write_text(adb("shell","dumpsys","media.metrics",check=False).stdout)
 finally:
     with lock:report["events"]=list(events)

@@ -1,27 +1,73 @@
-name: Internet 104 device audit
+name: Internet 105 - APK assinado e espelho direto
 on:
   push:
     branches: [audit-internet-104]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  audit:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Enable KVM
+        with:
+          persist-credentials: false
+      - name: Aguardar publicação verificada e baixar os dois APKs
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            if curl -fsSL 'https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/internet-fire-tv/tv-update.json' -o manifest.json && jq -e '.code == 105 and .asset == "central-internet-105/Internet-105.apk"' manifest.json; then break; fi
+            sleep 15
+          done
+          jq -e '.code == 105 and .asset == "central-internet-105/Internet-105.apk"' manifest.json
+          curl -fL --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-105/Internet-105.apk' -o Internet-105.apk
+          echo "$(jq -er '.sha256' manifest.json)  Internet-105.apk" | sha256sum -c
+          curl -fL --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-104/Internet-104.apk' -o Internet-104.apk
+          echo '7037f0db610f05bfbcc4a4f729c1c78c7192adefe2b4bb406841a74d8f31195a  Internet-104.apk' | sha256sum -c
+          base64 -d Internet-Fire-TV/tests/audit-clip.b64 > audit-clip.mp4
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '11076708'
+          packages: 'platform-tools'
+      - run: sdkmanager "build-tools;35.0.0"
+      - name: Validar assinatura e publicar espelho APK direto
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" verify --min-sdk-version 22 --verbose --print-certs Internet-105.apk | tee cert.txt
+          grep -F '1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd' cert.txt
+          "$BT/apksigner" verify --print-certs Internet-104.apk | tee cert104.txt
+          grep -F '1e16867af0af2586b8c405778ec04e6bdd8faa54ba0fc33c864bfe5a7c7dd4fd' cert104.txt
+          "$BT/aapt2" dump badging Internet-105.apk | tee badging.txt
+          grep -F "package: name='com.firetv.internet' versionCode='105'" badging.txt
+          grep -F "sdkVersion:'22'" badging.txt
+          mkdir direct
+          cd direct
+          git init -b internet-apk
+          git remote add origin https://github.com/$GITHUB_REPOSITORY.git
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin internet-apk; then
+            git fetch --depth=1 origin internet-apk
+            git reset --mixed FETCH_HEAD
+          fi
+          cp ../Internet-105.apk Internet.apk
+          sha256sum Internet.apk > SHA256SUMS.txt
+          git add Internet.apk SHA256SUMS.txt
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Internet 105: APK Central com link direto'
+            git push origin HEAD:refs/heads/internet-apk
+          fi
+          cd ..
+          curl -fL --retry 3 https://raw.githubusercontent.com/$GITHUB_REPOSITORY/internet-apk/Internet.apk -o mirrored.apk
+          cmp Internet-105.apk mirrored.apk
+      - name: Ativar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
-      - name: Verify signed release and create original silent video fixture
-        run: |
-          curl --fail --location --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-104/Internet-104.apk' -o Internet-104.apk
-          echo '7037f0db610f05bfbcc4a4f729c1c78c7192adefe2b4bb406841a74d8f31195a  Internet-104.apk' | sha256sum -c -
-          base64 -d Internet-Fire-TV/tests/audit-clip.b64 > audit-clip.mp4
-      - name: Run actual signed APK on Android emulator
+      - name: Atualização 104 para 105 e player em APK assinado real
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -34,6 +80,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: internet-104-device-audit
+          name: internet-105-signed-audit
           path: audit-results/
           if-no-files-found: warn
