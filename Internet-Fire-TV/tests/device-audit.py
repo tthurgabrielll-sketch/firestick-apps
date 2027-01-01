@@ -1,4 +1,4 @@
-import http.server, threading, subprocess, time, pathlib, json, os
+import http.server, threading, subprocess, time, pathlib, json, os, re, xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
 OUT=pathlib.Path("audit-results"); OUT.mkdir(exist_ok=True)
@@ -16,8 +16,8 @@ v.addEventListener('playing',()=>hit('video-playing'));
 v.addEventListener('timeupdate',()=>{if(!done&&v.currentTime>0.6){done=true;hit('video-progress');}});
 v.addEventListener('ended',()=>hit('video-ended'));
 v.addEventListener('error',()=>hit('video-error'));
-document.addEventListener('fullscreenchange',()=>hit(document.fullscreenElement?'fullscreen-enter':'fullscreen-exit'));
-b.onclick=()=>{hit('user-click');b.style.display='none';v.play().then(()=>hit('play-resolved')).catch(()=>hit('play-rejected'));try{if(v.requestFullscreen)v.requestFullscreen().catch(()=>hit('fullscreen-rejected'));else if(v.webkitRequestFullscreen)v.webkitRequestFullscreen();}catch(e){hit('fullscreen-exception');}};
+function fullEvent(){hit((document.fullscreenElement||document.webkitFullscreenElement)?'fullscreen-enter':'fullscreen-exit');} document.addEventListener('fullscreenchange',fullEvent);document.addEventListener('webkitfullscreenchange',fullEvent);
+b.onclick=()=>{hit('user-click');b.style.display='none';v.play().then(()=>hit('play-resolved')).catch(()=>hit('play-rejected'));try{if(v.requestFullscreen)v.requestFullscreen().catch(()=>hit('fullscreen-rejected'));else if(v.webkitRequestFullscreen)v.webkitRequestFullscreen();else if(v.webkitRequestFullScreen)v.webkitRequestFullScreen();}catch(e){hit('fullscreen-exception');}};
 hit('player-ready');
 </script>"""
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -62,6 +62,8 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 adb("reverse","tcp:8765","tcp:8765")
 adb("shell","wm","size","1280x720",check=False);adb("shell","wm","density","160",check=False)
 adb("shell","input","keyevent","82",check=False)
+# Only the disposable emulator: acknowledge the system first-use immersive tutorial.
+adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed",check=False)
 adb("install","-r",os.environ.get("AUDIT_APK","Internet-105.apk"))
 report={}
 try:
@@ -76,6 +78,15 @@ try:
     snap("fixture")
     open_url(base+"/player")
     report["player_loaded"]=wait_event("/event/player-ready",25)
+    time.sleep(1)
+    snap("player-before")
+    try:
+        root=ET.parse(OUT/"player-before.xml")
+        for node in root.iter("node"):
+            if node.get("package")=="com.android.systemui" and node.get("text")=="GOT IT":
+                xy=[int(n) for n in re.findall(r"\d+",node.get("bounds",""))]
+                if len(xy)==4:adb("shell","input","tap",str((xy[0]+xy[2])//2),str((xy[1]+xy[3])//2));time.sleep(1)
+    except (FileNotFoundError,ET.ParseError):pass
     adb("shell","input","keyevent","23",check=False)
     report["dpad_click"]=wait_event("/event/user-click",5)
     report["playback_progress"]=wait_event("/event/video-progress",15)
