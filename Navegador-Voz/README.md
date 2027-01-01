@@ -53,7 +53,7 @@ JDK 17, Android SDK 35, Gradle 8.9:
 gradle --no-daemon :app:assembleDebug
 ```
 A versão entregue foi compilada manualmente com javac, D8 e apktool, reaproveitando DEX de dependências e recursos do APK original. A compilação completa por Gradle não foi concluída no ambiente; o código Java recompilou com sucesso. A assinatura de teste é separada da original.
-Pacote: br.navegador.voz.recuperado, versionCode 7, minSdk 24, targetSdk 34.
+Pacote: br.navegador.voz.recuperado, versionCode 245, minSdk 24, targetSdk 34.
 Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1, 2.4.2 2.4.3 ou 2.4.4 assinada com a mesma chave; não substitui automaticamente o beta original.
 
 ## Validação e limites
