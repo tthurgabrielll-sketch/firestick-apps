@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
     boolean syncing,notified;
     final ExecutorService updates=Executors.newSingleThreadExecutor();
     boolean resync;
-    void updateUnifiedLive(List<M3u.Channel> values){unifiedChannels=new ArrayList<>(values);availability.scan(unifiedChannels);if(unifiedLive){all=new ArrayList<>(unifiedChannels);if(section.equals("channels")){if(!group.equals("Todos")&&!all.stream().anyMatch(c->c.group.equals(group)))group="Todos";renderGroups();renderChannels();status.setText(visible.size()+" canais · catálogo unificado");}}}
+    void updateUnifiedLive(List<M3u.Channel> values){unifiedChannels=new ArrayList<>(values);availability.scan(unifiedChannels);if(unifiedLive){all=new ArrayList<>(unifiedChannels);if(section.equals("channels")&&home.getVisibility()==View.VISIBLE){if(!group.equals("Todos")&&!all.stream().anyMatch(c->c.group.equals(group)))group="Todos";renderGroups();renderChannels();status.setText(visible.size()+" canais · catálogo unificado");}}}
     void showUnifiedLive(){generation++;unifiedLive=true;selectedPath="unified/live";section="channels";favoriteMode=false;group="Todos";search.setText("");all=new ArrayList<>(unifiedChannels);renderGroups();renderChannels();status.setText(visible.size()+" canais · catálogo unificado");}
     void sync(boolean manual){
         if(syncing){if(manual)Toast.makeText(this,"Verificando…",0).show();return;}
@@ -312,6 +312,6 @@ public final class MainActivity extends Activity {
     }}return super.dispatchKeyEvent(e);}
     @Override public void onBackPressed(){if(lounge!=null&&lounge.visible()){if(lounge.vod!=null){lounge.vod.close();return;}if(lounge.details!=null){lounge.go(lounge.page);return;}if(lounge.page!=0){lounge.go(0);return;}super.onBackPressed();return;}if(full){expand(false);return;}if(playing&&section.equals("channels")&&!favoriteMode){closePlayer();detail.setText("TV AO VIVO");now.setText("A Cabo");return;}if(section.equals("lists")||favoriteMode){section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();return;}lounge.show();}
     @Override public void onStop(){super.onStop();background=true;if(lounge!=null&&lounge.vod!=null)lounge.vod.release();if(playing)releasePlayer();}
-    @Override public void onStart(){super.onStart();background=false;sync(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){stream=0;retry=0;tune();}}
+    @Override public void onStart(){super.onStart();background=false;sync(false);if(lounge!=null&&!getIntent().getBooleanExtra("live",false))lounge.refreshSources(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){stream=0;retry=0;tune();}}
     @Override public void onDestroy(){destroyed=true;if(lounge!=null)lounge.stop();if(availability!=null)availability.close();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
 }

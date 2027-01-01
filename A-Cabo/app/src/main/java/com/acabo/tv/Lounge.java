@@ -24,6 +24,7 @@ final class Lounge {
  final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(12288){protected int sizeOf(String key,Bitmap b){return b.getByteCount()/1024+1;}};
  final Map<Integer,Unified.Source> sources=new HashMap<>(); // indexer only
  final Set<Integer> pending=new HashSet<>(),loaded=new HashSet<>();
+ final Map<Integer,Long> freshUntil=new HashMap<>();
  final String[] tabs={"Início","Filmes","Séries","Ao vivo","Minha Lista","Buscar","Perfil","Animes","Doramas"};
  final int[] navOrder={0,1,2,7,8,3,4,5,6};
  final int[] order={13,14,8,9,11,12,1,5,2,4,3,6,7,10,15,0,16};
@@ -53,12 +54,12 @@ final class Lounge {
     for(int i:navOrder){Button b=a.button(tabs[i],()->go(i));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);b.setPadding(d(10),0,d(5),0);b.setSingleLine();b.setTextSize(16);b.setTypeface(null,Typeface.NORMAL);menu.put(i,b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.setMargins(0,d(2),0,d(2));nav.addView(b,p);}
     scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);feed=a.linear(1);feed.setPadding(d(22),d(14),d(22),d(20));scroll.addView(feed);
     shell.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
-    a.root.addView(layer,-1,-1);if(!a.getIntent().getBooleanExtra("live",false)){go(0);refreshSources(false);}
+    a.root.addView(layer,-1,-1);if(!a.getIntent().getBooleanExtra("live",false)){a.home.setVisibility(View.GONE);go(0);refreshSources(false);}
  }
  int d(int v){return a.dp(v);}
  void stop(){stopped=true;a.ui.removeCallbacks(refreshTask);images.shutdownNow();jobs.shutdownNow();indexer.shutdownNow();if(vod!=null)vod.close();}
  void live(){layer.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);if(!a.getIntent().getBooleanExtra("live",false)){a.showUnifiedLive();refreshSources(false);}a.rows.requestFocus();}
- void show(){if(a.playing)a.closePlayer();layer.setVisibility(View.VISIBLE);layer.bringToFront();go(0);refreshSources(false);}
+ void show(){if(a.playing)a.closePlayer();a.home.setVisibility(View.GONE);layer.setVisibility(View.VISIBLE);layer.bringToFront();go(0);refreshSources(false);}
  boolean visible(){return layer.getVisibility()==View.VISIBLE;}
  void go(int n){
     if(n==3){live();return;}
@@ -67,7 +68,7 @@ final class Lounge {
       else if(i==2){layer.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);a.section="lists";a.family="Todas";a.search.setText("");a.renderFamilies();a.renderPaths();}
       else new AlertDialog.Builder(a).setMessage("Apagar o progresso salvo neste aparelho?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar",(v,w)->{for(String k:a.settings.getAll().keySet())if(k.startsWith("pos:")||k.startsWith("dur:")||k.startsWith("at:"))a.settings.edit().remove(k).apply();go(page);}).show();
     }).show();return;}
-    page=n;details=null;featured=null;genre="Todos";gridView=null;gridCards=null;feed.removeAllViews();scroll.scrollTo(0,0);
+    a.home.setVisibility(View.GONE);page=n;details=null;featured=null;genre="Todos";gridView=null;gridCards=null;feed.removeAllViews();scroll.scrollTo(0,0);
     for(Map.Entry<Integer,Button> b:menu.entrySet()){boolean active=b.getKey()==page;b.getValue().setTextColor(active?ACCENT:WHITE);b.getValue().setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);b.getValue().setBackground(a.focusBackground(active?0xff243440:0xff121722));}
     menu.get(n).requestFocus();
     if(n==0)hero();
@@ -86,11 +87,11 @@ final class Lounge {
     refresh();refreshSources(false);
  }
  void refreshSources(boolean force){
-    if(stopped)return;if(force){loaded.clear();failed=0;}
+    if(stopped)return;if(force){loaded.clear();freshUntil.clear();failed=0;}
     for(int i:order)if(i<Catalog.PICKS.length)fetch(i,force);
  }
  void fetch(int i,boolean force){
-    if((!force&&loaded.contains(i))||!pending.add(i)||stopped)return;
+    if(stopped||!force&&freshUntil.getOrDefault(i,0L)>System.currentTimeMillis()||!pending.add(i))return;
     jobs.execute(()->{
       List<M3u.Channel> channels=null;try{String p=Catalog.PICKS[i];channels=a.catalog.load(p,force).channels;a.hub.apply(p,channels);}catch(Exception ignored){}
       final List<M3u.Channel> got=channels;
@@ -101,7 +102,7 @@ final class Lounge {
         List<Item> merged=new ArrayList<>();for(Unified.Entry e:Unified.combine(sorted))merged.add(new Item(e));
         migrate(merged);Map<String,List<Item>> mergedSeries=new LinkedHashMap<>();for(Item it:merged)if(it.kind()==Unified.SERIES)mergedSeries.computeIfAbsent(it.groupKey,k->new ArrayList<>()).add(it);
         a.ui.post(()->{
-          if(a.destroyed||stopped)return;pending.remove(i);loaded.add(i);if(got==null)failed++;
+          if(a.destroyed||stopped)return;pending.remove(i);loaded.add(i);freshUntil.put(i,System.currentTimeMillis()+(got==null?10*60*1000L:Catalog.TTL));if(got==null)failed++;
           items=merged;seriesIndex.clear();seriesIndex.putAll(mergedSeries);a.updateUnifiedLive(liveChannels());changed();
         });
       });
@@ -230,6 +231,6 @@ final class Lounge {
  void play(Item i){
     if(i==null||!available(i))return;
     if(i.kind()==0){live();a.section="channels";a.group="Todos";a.favoriteMode=false;a.search.setText("");a.renderGroups();a.renderChannels();int n=-1;for(int p=0;p<a.visible.size();p++)if(Unified.liveKey(a.visible.get(p)).equals(Unified.liveKey(i.c))){n=p;break;}if(n>=0){a.rows.setSelection(n);a.openPlayer(n);a.expand(true);}}
-    else{if(a.playing)a.closePlayer();vod=new Vod(this);vod.start(i);}
+    else{if(a.playing)a.closePlayer();a.home.setVisibility(View.GONE);vod=new Vod(this);vod.start(i);}
  }
 }

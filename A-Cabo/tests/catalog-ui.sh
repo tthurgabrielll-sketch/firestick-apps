@@ -35,7 +35,18 @@ root=screen()
 texts=[n.get("text","") for n in root.iter("node")]
 print("Home:",texts)
 assert all(x in texts for x in ["Filmes","Séries","Animes","Doramas","Ao vivo"]),"menu"
-tap(root,"Filmes");time.sleep(2);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Movies:",texts)
+assert "Guia" not in texts,"live pane must be hidden behind catalogue"
+for _ in range(5):
+    root=screen()
+    focus=next((n.get("text","") for n in root.iter("node") if n.get("focused")=="true"),"")
+    if focus=="Filmes":break
+    key="20" if focus=="Início" else "21"
+    subprocess.run(["adb","shell","input","keyevent",key],check=True)
+    time.sleep(.3)
+else:
+    raise AssertionError("D-pad could not focus Films")
+subprocess.run(["adb","shell","input","keyevent","23"],check=True)
+time.sleep(2);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Movies:",texts)
 assert "Filme Alfa" in texts and "Filme Gama" in texts,"merged movies missing"
 assert texts.count("Filme Alfa")==1,"duplicate film displayed"
 tap(root,"Séries");time.sleep(2);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Series:",texts)
