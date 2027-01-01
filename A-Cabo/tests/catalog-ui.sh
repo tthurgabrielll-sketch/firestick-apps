@@ -40,8 +40,18 @@ adb logcat -d -s ACabo:I | grep "Video frame rendered"
 python3 - <<'PY'
 import subprocess,xml.etree.ElementTree as ET,re,time
 def screen():
-    subprocess.run(["adb","shell","uiautomator","dump","/sdcard/catalog.xml"],check=True,stdout=subprocess.DEVNULL)
-    return ET.fromstring(subprocess.check_output(["adb","exec-out","cat","/sdcard/catalog.xml"]))
+    # Android 9's UiAutomation sometimes returns a null root just after a transition.
+    # Remove stale dumps and retry a fresh tree rather than accepting old UI state.
+    for attempt in range(6):
+        subprocess.run(["adb","shell","rm","-f","/sdcard/catalog.xml"],check=True)
+        subprocess.run(["adb","shell","uiautomator","dump","/sdcard/catalog.xml"],stdout=subprocess.DEVNULL)
+        try:
+            data=subprocess.check_output(["adb","exec-out","cat","/sdcard/catalog.xml"],stderr=subprocess.DEVNULL)
+            root=ET.fromstring(data)
+            if root.tag=="hierarchy" and len(list(root.iter("node")))>2: return root
+        except (ET.ParseError,subprocess.CalledProcessError): pass
+        time.sleep(1)
+    raise AssertionError("No current Android accessibility tree")
 def shot(name):
     with open(name,"wb") as f: subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
 def tap(tree,text):
@@ -79,6 +89,11 @@ diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic:",dia
 assert "Diagnóstico de canais" in diagnostic and any("vídeo confirmado" in x for x in diagnostic),"device-local diagnosis"
 tap(root,"Ver emissoras");time.sleep(.5);root=screen();diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic channels:",diagnostic)
 assert any("Globo SP" in x and "Vídeo confirmado" in x for x in diagnostic),"actual frame recorded"
+if not any(x.startswith("SBT") for x in diagnostic):
+    # The compact alert dialog may need scrolling to its fourth channel.
+    subprocess.run(["adb","shell","input","swipe","320","205","320","105","350"],check=True)
+    time.sleep(.5);root=screen()
+    diagnostic=[n.get("text","") for n in root.iter("node")];print("Scrolled diagnostic:",diagnostic)
 sbt=next(x for x in diagnostic if x.startswith("SBT"))
 assert "Suspenso" in sbt, "definitive failure must suspend SBT fixture"
 tap(root,sbt);time.sleep(.4);root=screen()
@@ -107,7 +122,13 @@ adb shell wm size 360x640
 adb shell am force-stop "$P"
 adb shell am start -n "$P/.MainActivity"
 sleep 4
-adb shell uiautomator dump /sdcard/compact.xml
-adb exec-out cat /sdcard/compact.xml | grep -q "Ao vivo"
+compact_ok=0
+for i in $(seq 1 6); do
+  adb shell rm -f /sdcard/compact.xml
+  adb shell uiautomator dump /sdcard/compact.xml || true
+  if adb exec-out cat /sdcard/compact.xml | grep "Ao vivo" >/dev/null; then compact_ok=1; break; fi
+  sleep 1
+done
+test "$compact_ok" = 1
 adb exec-out screencap -p > A-Cabo-compacto.png
 adb shell wm size reset
