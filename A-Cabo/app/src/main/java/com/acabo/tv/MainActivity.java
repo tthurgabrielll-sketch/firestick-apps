@@ -175,14 +175,18 @@ public final class MainActivity extends Activity {
         long checked=h.getLong("checked",0);
         String time=checked==0?"Ainda sem sincronização":android.text.format.DateFormat.format("dd/MM HH:mm",checked).toString();
         AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("A Cabo   /   Central")
-          .setMessage("Aplicativo 2.5.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
+          .setMessage("Aplicativo 2.5.1   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
           .setNegativeButton("GitHub",(d,w)->tv.updates.Sources.edit(this,()->{
               if(syncing)resync=true;else sync(true);
           })).setNeutralButton("Atualizar agora",(d,w)->sync(true));
         if(!syncing&&hub.apk().exists())box.setPositiveButton("Instalar",(d,w)->updates.execute(()->{
             boolean ok=hub.ready();ui.post(()->{if(!destroyed&&!background){if(ok)hub.install(this);else sync(true);}});
         }));
-        box.show();
+        Button apps=button("Navegador Voz • Beta",()->{});
+        box.setView(apps);
+        AlertDialog dialog=box.create();
+        apps.setOnClickListener(v->{dialog.dismiss();new BrowserBeta(this).open();});
+        dialog.show();
     }
     void problem(String path,String label,String reason){
         settings.edit().putString("problem",android.text.format.DateFormat.format("dd/MM HH:mm",System.currentTimeMillis())+"  ·  "+path+"\n"+label.replaceAll("(?i)(https?|rtsp)://[^ ]+","[fonte]")+"  ·  "+reason).apply();

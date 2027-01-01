@@ -23,3 +23,10 @@ python3 central-tv-apks/preparar.py BRANCH anterior.apk novo-assinado.apk saida
 4. Na TV, confira a atualização e confirme a instalação no sistema. Se o Fire OS solicitar autorização, permita a instalação para o aplicativo de origem e volte à central. Uma instalação antiga sem atualizador compatível pode precisar de uma primeira instalação manual.
 
 Nunca publique chaves, senhas ou APKs de depuração como atualização. Se o certificado anterior estiver indisponível, preserve a versão instalada até recuperar a chave.
+
+## Navegador Voz (beta)
+
+Na versão A Cabo 2.5.1 ou posterior com este código, abra Central → Navegador Voz • Beta. O botão consulta o manifesto no canal `navegador-voz-beta`, compara a versão instalada e verifica tamanho, SHA-256, pacote e certificado antes de abrir o instalador Android. O APK de testes não substitui Internet estável. A atualização do A Cabo deve ser compilada, assinada com a chave original e publicada antes de este botão aparecer em instalações existentes.
+
+- [APK original do Navegador Voz](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-beta/apk/Navegador-Voz.apk)
+- [Manifesto de atualizações](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-beta/tv-update.json)
