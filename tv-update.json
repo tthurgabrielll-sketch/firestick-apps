@@ -1,10 +1,10 @@
 {
-  "code": 230,
-  "versionName": "2.3.0-beta",
-  "package": "br.navegador.voz.beta23",
-  "sha256": "8f173372af6bc7853850f0c7238cc2d74b07218e12a2fb22477fbc9c4c4d14d8",
-  "certificateSha256": "dbdfe51cf6f4cb2c9cf51bbd5513af328a537eb1ab2795a37ca070ccb7802808",
-  "size": 2514619,
-  "apk": "apk/Navegador-Voz.apk",
-  "channel": "beta"
+  "code": 3,
+  "versionName": "2.4.1",
+  "package": "br.navegador.voz.recuperado",
+  "sha256": "809fe54510f7a97e9979e4d38613fa7e8e4ab9f4359cecd54fa3d9a1babdafea",
+  "certificateSha256": "7fa4d92e0ae6ea5d05cb4e92107d582bf6c81311d6df18c25146fad2fc8a0626",
+  "size": 2372166,
+  "apk": "apk/Ao-Vivo-2.4.1.apk",
+  "channel": "recuperado"
 }
