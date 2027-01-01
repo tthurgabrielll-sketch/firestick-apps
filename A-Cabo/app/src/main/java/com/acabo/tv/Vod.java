@@ -28,8 +28,8 @@ final class Vod {
  void start(Lounge.Item next){release();item=next;source=0;ended=false;prepare();}
  void prepare(){
     banner.setText(item.c.name);M3u.Stream selected=item.c.streams.get(source);
-    DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(10000).setReadTimeoutMs(15000).setAllowCrossProtocolRedirects(false).setUserAgent("A-Cabo/2.1").setDefaultRequestProperties(selected.headers);
-    player=new ExoPlayer.Builder(a,new androidx.media3.exoplayer.DefaultRenderersFactory(a).setEnableDecoderFallback(true)).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a,http))).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();
+    DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(6500).setReadTimeoutMs(10000).setAllowCrossProtocolRedirects(false).setUserAgent("A-Cabo/2.1").setDefaultRequestProperties(selected.headers);
+    player=new ExoPlayer.Builder(a,new androidx.media3.exoplayer.DefaultRenderersFactory(a).setEnableDecoderFallback(true)).setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(3500,20000,750,1500).setTargetBufferBytes(16*1024*1024).build()).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a,http))).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();
     ExoPlayer p=player;view.setPlayer(p);view.requestFocus();
     p.addListener(new Player.Listener(){
       public void onPlaybackStateChanged(int state){if(player!=p)return;if(state==Player.STATE_READY&&timeout!=null)a.ui.removeCallbacks(timeout);if(state==Player.STATE_BUFFERING)armTimeout(p);if(state!=Player.STATE_ENDED||ended)return;ended=true;
@@ -40,7 +40,7 @@ final class Vod {
     });
     p.setMediaItem(MediaItem.fromUri(item.c.streams.get(source).url),a.settings.getLong("pos:"+item.key,0));p.prepare();p.play();armTimeout(p);a.ui.postDelayed(checkpoint,10000);
  }
- void armTimeout(ExoPlayer p){if(timeout!=null)a.ui.removeCallbacks(timeout);timeout=()->fallback(p,"Tempo esgotado");a.ui.postDelayed(timeout,18000);}
+ void armTimeout(ExoPlayer p){if(timeout!=null)a.ui.removeCallbacks(timeout);timeout=()->fallback(p,"Tempo esgotado");a.ui.postDelayed(timeout,12000);}
  void fallback(ExoPlayer p,String reason){if(player!=p)return;a.problem(Catalog.PICKS[item.index],item.c.name,reason);if(++source<item.c.streams.size()){release();prepare();}else{release();banner.setText("Fonte indisponível • Voltar para sair");view.showController();}}
  final Runnable checkpoint=new Runnable(){public void run(){if(player!=null){save();a.ui.postDelayed(this,10000);}}};
  void save(){if(player==null||ended)return;long pos=player.getCurrentPosition(),dur=player.getDuration();if(pos>1000&&dur>0)a.settings.edit().putLong("pos:"+item.key,pos).putLong("dur:"+item.key,dur).putLong("at:"+item.key,System.currentTimeMillis()).apply();}

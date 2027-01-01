@@ -1,4 +1,4 @@
-# A Cabo 2.1 • Fire TV
+# A Cabo 2.2 • Fire TV
 
 O catálogo reúne automaticamente as 16 listas fornecidas e o catálogo Brasil já disponível na aplicação. Não é preciso escolher uma lista para ver filmes, séries, animes ou doramas. Os títulos são consolidados por nome/ano; episódios por título da série, temporada e número. Quando existem várias URLs para o mesmo item, elas são guardadas como alternativas de reprodução. As abas mostram a biblioteca completa por tipo, com busca e filtro de gênero. As capas e os metadados dependem das fontes.
 
@@ -7,3 +7,5 @@ Na TV ao vivo, a ordem prioritária é Globo SP, Globo RJ, Globo MG, SporTV, SBT
 Interface nativa em paisagem, menu lateral, destaque cinematográfico, cards recicláveis, busca, Minha Lista, progresso e player com retomada. As listas baixam em paralelo com cache limitado, e o índice é consolidado em segundo plano. O histórico continua local; os favoritos e progresso da versão 2.0 são migrados quando o título corresponde.
 
 O canal de atualização da versão de teste é a-cabo-2; a branch estável a-cabo permanece intacta. A instalação sobre 2.0 exige o mesmo certificado da Central. O APK de teste só deve ser publicado após sucesso dos testes do parser, unificação, reprodução local e navegação no emulador. Não há validação individual de todos os streams; use somente fontes com autorização.
+
+Na versão 2.2, Ao vivo é a primeira aba e a primeira estação disponível é sintonizada automaticamente na prévia. Um índice local separado para os canais permite abrir a TV antes do acervo de filmes e séries; o índice completo também fica salvo. As capas são redimensionadas, reutilizadas e armazenadas em cache limitado a aproximadamente 24 MB, e as atualizações e verificações são adiadas após a entrada. A navegação lateral é persistente, com foco azul de alto contraste. O tempo de vídeo ainda depende da conexão e do servidor da fonte.

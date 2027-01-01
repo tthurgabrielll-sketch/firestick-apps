@@ -60,7 +60,7 @@ final class Catalog {
         try(InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("Arquivo excede o limite");out.write(b,0,n);}return out.toByteArray();}
     }
     static HttpURLConnection connect(String url)throws IOException{
-        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(true);c.setRequestProperty("User-Agent","A-Cabo/1.0");return c;
+        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(5500);c.setReadTimeout(12000);c.setInstanceFollowRedirects(true);c.setRequestProperty("User-Agent","A-Cabo/1.0");return c;
     }
     private static void writeAtomic(File f,byte[] bytes)throws IOException{
         File temp=File.createTempFile("incoming",".tmp",f.getParentFile());try{
@@ -76,6 +76,8 @@ final class Catalog {
         final List<M3u.Channel> channels;final boolean stale;
         Result(List<M3u.Channel> c,boolean s){channels=c;stale=s;}
     }
+    boolean fresh(String path){File f=new File(cache,key(path)+".m3u");return f.exists()&&System.currentTimeMillis()-updated(path)<TTL;}
+    List<M3u.Channel> cached(String path)throws IOException{if(!validPath(path))return Collections.emptyList();File f=new File(cache,key(path)+".m3u");if(!f.exists())return Collections.emptyList();return parseFile(f,path);}
     Result load(String path,boolean force)throws IOException{
         if(!validPath(path))throw new IOException("Lista inválida");
         File f=new File(cache,key(path)+".m3u");

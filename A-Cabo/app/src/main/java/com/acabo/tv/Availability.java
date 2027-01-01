@@ -17,8 +17,9 @@ final class Availability {
     private final SharedPreferences prefs;
     private final ThreadPoolExecutor probes=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<>(48));
     private final Set<String> checked=new HashSet<>();
+    private final Map<M3u.Channel,String> keys=Collections.synchronizedMap(new WeakHashMap<>());
     Availability(MainActivity a){this.a=a;prefs=a.getSharedPreferences("live-availability",Context.MODE_PRIVATE);}
-    String key(M3u.Channel c){List<String> streams=new ArrayList<>();for(M3u.Stream s:c.streams)streams.add(s.url+"|"+new TreeMap<>(s.headers));Collections.sort(streams);return Unified.uuid(Unified.liveKey(c)+"|"+String.join("|",streams));}
+    String key(M3u.Channel c){String hit=keys.get(c);if(hit!=null)return hit;List<String> streams=new ArrayList<>();for(M3u.Stream s:c.streams)streams.add(s.url+"|"+new TreeMap<>(s.headers));Collections.sort(streams);String k=Unified.uuid(Unified.liveKey(c)+"|"+String.join("|",streams));keys.put(c,k);return k;}
     boolean hidden(M3u.Channel c){return prefs.getLong(key(c),0)>System.currentTimeMillis();}
     boolean online(){
         try{ConnectivityManager cm=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);}catch(Exception ignored){return false;}

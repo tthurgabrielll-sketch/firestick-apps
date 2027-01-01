@@ -9,7 +9,8 @@ final class Unified {
     static final int LIVE=0, FILM=1, SERIES=2;
     static final Pattern EPISODE=Pattern.compile("(?i)(?:\\b[ST]\\s*(\\d{1,3})\\s*[EX]\\s*(\\d{1,4})|\\b(\\d{1,3})\\s*x\\s*(\\d{1,4})|\\btemporada\\s*(\\d{1,3})\\s*[-: ]*epis[oó]dio\\s*(\\d{1,4})|\\b(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,4}))");
     static final Pattern QUALITY=Pattern.compile("(?i)(?:(?:\\s*[-|]\\s*|\\s+|\\s*\\[|\\s*\\()(?:FHD|UHD|FULL HD|HD|SD|4K|8K|2160p|1080p|720p|480p|HEVC|H[.]?265|H[.]?264|DUBLADO|LEGENDADO|DUAL AUDIO)(?:\\s*[\\]\\)])?)+\\s*$");
-    static String norm(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+"," ").trim().replaceAll(" +"," ");}
+    static final Pattern MARKS=Pattern.compile("\\p{M}+"), NON_ALNUM=Pattern.compile("[^a-z0-9]+");
+    static String norm(String s){return NON_ALNUM.matcher(MARKS.matcher(Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT)).replaceAll(" ").trim();}
     static String clean(String s){String last;do{last=s;s=QUALITY.matcher(s).replaceFirst("").trim();}while(!last.equals(s));return s.replaceFirst("(?i)^\\s*(?:\\[?(?:FILME|MOVIE|S[ÉE]RIE|SERIES|ANIME|DORAMA)\\]?\\s*[:|–-]\\s*)","").trim();}
     static String regionName(M3u.Channel c){return norm(c.name+" "+c.id);}
     static String preferred(M3u.Channel c){
@@ -88,9 +89,9 @@ final class Unified {
     }
     static List<Entry> combine(Collection<Source> sources){
         LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
-        Map<String,Set<String>> filmYears=new HashMap<>();
-        for(Source source:sources)for(M3u.Channel c:source.channels)if(kind(c,source.hint)==FILM&&!year(c).isEmpty())filmYears.computeIfAbsent(titleKey(clean(c.name)),k->new HashSet<>()).add(year(c));
-        for(Source source:sources)for(M3u.Channel c:source.channels){if(c.streams.isEmpty())continue;int kind=kind(c,source.hint);String key=contentKey(c,kind);if(kind==FILM&&year(c).isEmpty()){Set<String> years=filmYears.get(titleKey(clean(c.name)));if(years!=null&&years.size()==1)key="film:"+titleKey(clean(c.name))+":"+years.iterator().next();}if(key.isEmpty())continue;
+        Map<String,Set<String>> filmYears=new HashMap<>();IdentityHashMap<M3u.Channel,Integer> kinds=new IdentityHashMap<>();
+        for(Source source:sources)for(M3u.Channel c:source.channels){int k=kind(c,source.hint);kinds.put(c,k);if(k==FILM&&!year(c).isEmpty())filmYears.computeIfAbsent(titleKey(clean(c.name)),x->new HashSet<>()).add(year(c));}
+        for(Source source:sources)for(M3u.Channel c:source.channels){if(c.streams.isEmpty())continue;int kind=kinds.get(c);String key=contentKey(c,kind);if(kind==FILM&&year(c).isEmpty()){Set<String> years=filmYears.get(titleKey(clean(c.name)));if(years!=null&&years.size()==1)key="film:"+titleKey(clean(c.name))+":"+years.iterator().next();}if(key.isEmpty())continue;
             Entry existing=entries.get(key);
             
             
