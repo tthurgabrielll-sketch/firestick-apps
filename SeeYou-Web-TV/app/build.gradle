@@ -7,9 +7,9 @@ android {
         applicationId = liveOnly ? 'br.com.seeyou.aovivo' : 'br.com.seeyou.webtv'
         minSdk 22
         targetSdk 34
-        versionCode = liveOnly ? 1 : 14
-        versionName = liveOnly ? '1.0.0' : '1.8.0'
-        manifestPlaceholders = [appLabel: liveOnly ? 'SeeYou Ao Vivo' : 'SeeYou', appIcon: liveOnly ? '@mipmap/ic_seeyou_live' : '@mipmap/ic_seeyou', appBanner: liveOnly ? '@drawable/seeyou_live_banner' : '@drawable/seeyou_banner']
+        versionCode = liveOnly ? 1 : 15
+        versionName = liveOnly ? '1.0.0' : '1.8.1'
+        manifestPlaceholders = [appLabel: liveOnly ? 'SeeYou Ao Vivo' : 'SeeYou', appIcon: liveOnly ? '@mipmap/ic_seeyou_live' : '@mipmap/ic_seeyou_site', appBanner: liveOnly ? '@drawable/seeyou_live_banner' : '@drawable/seeyou_site_banner']
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

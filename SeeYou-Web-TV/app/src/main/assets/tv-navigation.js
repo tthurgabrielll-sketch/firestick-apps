@@ -47,9 +47,11 @@
 
     /* Only the TV remote's right-hand guide uses a lightweight visual cursor while held.
        The site's real focus is committed once at the end of the hold. */
-    [data-tv-fast-guide] .webtv-focused:not(.webtv-guide-cursor){outline:none!important;box-shadow:none!important}
+    html[data-tv-live] [data-tv-fast-guide] .webtv-focused:not(.webtv-guide-cursor){outline:none!important;box-shadow:none!important;background:transparent!important}
     [data-tv-fast-guide] .webtv-guide-cursor{outline:3px solid #7df4ff!important;outline-offset:-3px!important}
-    [data-tv-fast-guide] .group,[data-tv-fast-guide] .group *{transition:none!important;animation:none!important;backdrop-filter:none!important;will-change:auto!important}
+    /* Keep descendant styles stable when a hold starts or ends. */
+    html[data-tv-live][data-tv-remote-fast] .overflow-y-auto [role=button].group,
+    html[data-tv-live][data-tv-remote-fast] .overflow-y-auto [role=button].group *{animation:none!important;will-change:auto!important}
     html[data-tv-live] .overflow-y-auto .group,html[data-tv-live] .overflow-y-auto .group *{transition:none!important;backdrop-filter:none!important}
     html[data-tv-live] .overflow-y-auto [role=button].group .animate-pulse{animation:none!important}
     /* The page hides carousel scrollbars. Restore a real proportional thumb, including
@@ -136,12 +138,22 @@
   }
   function token(e){
     if(!e||e===document.body||e===doc())return null;
-    const id=e.id||'',key=e.getAttribute('data-channel-id')||e.getAttribute('data-id')||e.getAttribute('data-episode')||'',href=e.getAttribute('href')||'',name=e.getAttribute('aria-label')||e.getAttribute('title')||((id||key)&&doc().hasAttribute('data-tv-live')?'':labelOf(e).slice(0,160));
-    return {e,id,key,href,name,tag:e.tagName};
+    const id=e.id||'',key=e.getAttribute('data-channel-id')||e.getAttribute('data-id')||e.getAttribute('data-episode')||'',href=e.getAttribute('href')||'';
+    const live=doc().hasAttribute('data-tv-live')&&e.matches(channels);
+    const channelName=live&&!id&&!key?channelKey(e):null;
+    const name=channelName||e.getAttribute('aria-label')||e.getAttribute('title')||((id||key)&&doc().hasAttribute('data-tv-live')?'':labelOf(e).slice(0,160));
+    return {e,id,key,href,name,tag:e.tagName,channelName};
   }
   function resolve(t,scope=document){
     if(!t)return null;
     const inside=e=>e&&e.isConnected&&(scope===document||scope.contains(e))&&valid(e);
+    if(t.channelName){
+      if(inside(t.e)&&channelKey(t.e)===t.channelName)return t.e;
+      for(const row of scope.querySelectorAll(channels)){
+        if(channelKey(row)===t.channelName&&inside(row))return row;
+      }
+      return null;
+    }
     if(inside(t.e))return t.e;
     if(t.id){const e=document.getElementById(t.id);if(inside(e))return e;}
     if(!t.key&&!t.href&&!t.name)return null;
@@ -164,16 +176,37 @@
     if(!screenNode&&(!a||a===document.body||a===doc()||!a.isConnected)){const prior=resolve(focusMemory);if(prior)focus(prior);else if(initial)focus(first());}
   }
   function scheduleReconcile(){if(!reconcileFrame)reconcileFrame=requestAnimationFrame(reconcile);}
+  // Updating program text cannot add/remove rows. Keep structural records,
+  // dialog text, route changes and media events on the normal path.
+  function structuralRecords(records){
+    let keep=null;
+    for(let i=0;i<records.length;i++){
+      const r=records[i];
+      if(r.type==='childList'&&r.target.nodeType===1&&
+         !Array.prototype.some.call(r.addedNodes,n=>n.nodeType===1)&&
+         !Array.prototype.some.call(r.removedNodes,n=>n.nodeType===1)&&
+         r.target.closest(channels+', [data-channel-id]')&&!r.target.closest(dialogSelector)){
+        if(!keep)keep=records.slice(0,i);
+      }else if(keep)keep.push(r);
+    }
+    return keep||records;
+  }
   function install(){
     if(!doc())return;
     viewport();
     if(!document.getElementById('__webtv_style')){
       const style=document.createElement('style');style.id='__webtv_style';style.textContent=css+(window.top===window?readability:'');(document.head||doc()).appendChild(style);
     }
+    if(FAST_TV)doc().setAttribute('data-tv-remote-fast','');
     markNav();syncLive();scheduleLiveOnly();
     if(document.body){dismissMaintenance(document.body);details(document.body);}
     if(observer)return;
     observer=new MutationObserver(records=>{
+      if(initial&&routeAt===location.href&&doc().hasAttribute('data-tv-live')&&
+         !noticePending&&!screenNode&&armedUntil<=Date.now()&&!currentDialog){
+        records=structuralRecords(records);
+        if(!records.length)return;
+      }
       syncLive();scheduleLiveOnly();
       if(cardSelection&&!screenNode)scheduleDetail();
       if(catalogRestoreUntil>Date.now()&&!catalogRestore)catalogRestore=setTimeout(()=>{catalogRestore=0;restoreCatalog();},100);
@@ -200,7 +233,7 @@
     if(routeAt!==location.href){routeAt=location.href;cache=null;dialogNodes=null;if(detailPanel&&!detailPanel.isConnected)clearDetail();scheduleLiveOnly();scheduleCatalogRestore();}
     if(on!==doc().hasAttribute('data-tv-live')){
       cache=null;
-      if(on){cancelCinemaIntent();doc().setAttribute('data-tv-live','');}else{cancelCinemaIntent();stopRepeat();doc().removeAttribute('data-tv-live');noticePending=false;channel=category=null;channelMemory=categoryMemory=null;guideIndex=new WeakMap();}
+      if(on){cancelCinemaIntent();doc().setAttribute('data-tv-live','');}else{cancelCinemaIntent();stopRepeat();staleAnchor=null;doc().removeAttribute('data-tv-live');noticePending=false;channel=category=null;channelMemory=categoryMemory=null;guideIndex=new WeakMap();}
     }
   }
   addEventListener('popstate',syncLive);
@@ -223,6 +256,7 @@
   let dialogNodes=null;
   function modal(){
     if(!dialogNodes)dialogNodes=Array.from(document.querySelectorAll(dialogSelector));
+    if(!dialogNodes.length)return null;
     return dialogNodes.slice().reverse().find(e=>rect(e)&&visible(e)&&!e.hidden&&e.getAttribute('aria-hidden')!=='true'&&((e.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]'))||e.querySelector('button,[role=button]')))||null;
   }
   // Probe visible rows only. A guide can contain thousands of offscreen controls.
@@ -258,10 +292,10 @@
     return cache;
   }
   function first(){
-    const scope=modal();let nodes=candidates(scope);
+    const scope=modal();
     // Choose the actual upper menu, no added menu or toolbar.
     if(!scope){const nav=document.querySelector('header nav, [role=banner] nav');if(nav){const n=Array.from(nav.querySelectorAll(SELECT)).find(e=>valid(e)&&visible(e));if(n)return n;}}
-    return nodes.find(e=>valid(e)&&visible(e))||null;
+    return candidates(scope).find(e=>valid(e)&&visible(e))||null;
   }
   function focus(e){
     if(!e||!valid(e))return false;
@@ -285,15 +319,42 @@
   function textInput(e){return !!e&&(e.isContentEditable||e.matches('textarea,select,input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio])'));}
   // On a long press keep at most one pending move, even if WebView queues key events.
   let heldSince=0,heldDir='',lastGuide=0,pending=0,holdTimer=0,holdBox=null,holdKind='',guideIndex=new WeakMap();
-  let fastRow=null,fastBox=null;
+  let fastRow=null,fastBox=null,fastKey=null,staleAnchor=null;
+  // Virtualized guides may reuse the same element for a different channel.
+  function channelKey(row){
+    const key=row.getAttribute('data-channel-id')||row.getAttribute('data-id')||row.id;
+    if(key)return key;
+    // The live site's first cell contains the channel name. Program titles
+    // in the second cell can change while the viewer is navigating.
+    const cell=row.firstElementChild;
+    return cell&&cell.classList.contains('w-64')?cell.textContent.trim():null;
+  }
+  function currentCursor(){return fastRow&&fastBox.contains(fastRow)&&channelKey(fastRow)===fastKey&&guideEligible(fastRow);}
+  // A short release gap joins repeated taps without starting hold acceleration.
+  const tapGap=160;
+  let tapTimer=0,tapAnchor=null,tapDir='',tapUntil=0;
+  function releaseGuide(dir){
+    if(dir!==heldDir)return;
+    const anchor=document.activeElement;
+    if(!isFastChannel(rowIn(anchor))||!holdBox||!holdBox.contains(anchor)||performance.now()-heldSince>=280){
+      stopRepeat(true);return;
+    }
+    stopRepeat(false,true);
+    tapAnchor=anchor;tapDir=dir;tapUntil=performance.now()+tapGap;
+    tapTimer=setTimeout(()=>stopRepeat(true),tapGap);
+  }
   function clearFastGuide(commit){
     const row=fastRow,box=fastBox;
-    fastRow=fastBox=null;
+    const eligible=commit&&currentCursor()&&!screenNode&&!modal();
+    // After a removed selection, OK must not fall through to the old DOM focus.
+    if(commit&&row&&!eligible)staleAnchor=document.activeElement;
+    fastRow=fastBox=fastKey=null;
     if(row)row.classList.remove('webtv-guide-cursor');
     if(box)box.removeAttribute('data-tv-fast-guide');
-    if(commit&&row&&row.isConnected&&box&&box.contains(row)&&!screenNode&&!modal()){
+    if(eligible){
       if(row.tabIndex<0)row.tabIndex=0;
       try{row.focus({preventScroll:true});}catch(_){row.focus();}
+      if(document.activeElement!==row)staleAnchor=document.activeElement;
     }
   }
   function isFastChannel(row){return FAST_TV&&row&&doc().hasAttribute('data-tv-live')&&!row.matches('button.text-left,[data-category-id]');}
@@ -301,13 +362,26 @@
     if(fastRow===row)return;
     if(fastRow)fastRow.classList.remove('webtv-guide-cursor');
     if(fastBox!==box){if(fastBox)fastBox.removeAttribute('data-tv-fast-guide');fastBox=box;box.setAttribute('data-tv-fast-guide','');}
-    fastRow=row;row.classList.add('webtv-guide-cursor');
+    fastKey=channelKey(row);fastRow=row;row.classList.add('webtv-guide-cursor');
   }
   const guideKind='[role=button].group,[role=row],[role=option],button.text-left';
   const channels='[role=button].group,[role=row],[role=option]';
   const column='.overflow-y-auto,[role=grid],[role=listbox],[data-tv-guide],[data-channel-list],[data-channels],[data-category-list]';
   const channelCandidates='.overflow-y-auto [role=button].group,[role=grid] [role=row],[role=listbox] [role=option],.overflow-y-auto [data-channel-id],[data-channel-list] [data-channel-id],[data-channels] [data-channel-id]';
-  function outsideGuideControls(){return Array.from(document.querySelectorAll('button:not(.text-left),a[href],[role=button]:not(.group)')).filter(e=>!e.closest(column));}
+  function outsideGuideControls(){
+    // Skip entire guide subtrees, including thousands of program buttons.
+    const result=[];
+    if(!document.body)return result;
+    const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT,{
+      acceptNode(e){
+        if(e.matches(column))return NodeFilter.FILTER_REJECT;
+        return e.matches('button:not(.text-left),a[href],[role=button]:not(.group)')?
+          NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP;
+      }
+    });
+    while(walker.nextNode())result.push(walker.currentNode);
+    return result;
+  }
   function guideBox(e){if(!e)return null;const known=e.closest(column);if(known)return known;
     for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){if(p.clientHeight>60&&p.scrollHeight>p.clientHeight+8&&/auto|scroll/.test(getComputedStyle(p).overflowY)){p.setAttribute('data-tv-guide','');return p;}}return null;}
   function rowSelector(row){return row.matches('[data-channel-id]')?'[data-channel-id]':row.matches('[role=button].group')?'[role=button].group':row.matches('[role=row]')?'[role=row]':row.matches('[role=option]')?'[role=option]':row.matches('button.text-left')?'button.text-left':row.matches('[data-category-id]')?'[data-category-id]':'button:not(.text-left)';}
@@ -322,7 +396,7 @@
   const isFull=e=>!!e&&[labelOf(e),e.title,e.getAttribute('aria-label')].some(t=>/^(?:tela cheia|full[ -]?screen|maximizar|ampliar)(?:\b|$)/i.test((t||'').trim()));
   let category=null,channel=null,categoryMemory=null,channelMemory=null,watchButton=null,noticePending=false;
   const acknowledged=new WeakSet();
-  let restoreFrame=0;
+  let restoreFrame=0,noticeTimer=0;
   function dismissMaintenance(root){
     if(!root||!doc().hasAttribute('data-tv-live'))return;
     const buttons=root.matches('button')?[root]:root.querySelectorAll('button');
@@ -335,6 +409,8 @@
       // React's dismiss action releases scroll locks and any focus trap.
       panel.setAttribute('data-tv-maintenance','');
       noticePending=true;
+      clearTimeout(noticeTimer);
+      noticeTimer=setTimeout(()=>{noticePending=false;},4000);
       b.click();
       requestAnimationFrame(()=>{
         if(panel.isConnected)panel.removeAttribute('data-tv-maintenance');
@@ -344,9 +420,9 @@
   }
   function restoreGuide(){
     if(!noticePending||!doc().hasAttribute('data-tv-live')||modal())return;
-    const firstRow=document.querySelector('.overflow-y-auto [role=button].group');
+    const firstRow=firstGuideItem(true);
     if(!firstRow)return;
-    noticePending=false;
+    clearTimeout(noticeTimer);noticePending=false;
     const activeEl=document.activeElement;
     if(!activeEl||!activeEl.closest(column)||!valid(activeEl))focus(resolve(channelMemory)||firstRow);
   }
@@ -370,7 +446,7 @@
         const el=node.nodeType===1?node:node.parentElement;
         if(!el)continue;
         if(doc().hasAttribute('data-tv-live')){
-          if(el.closest('.overflow-y-auto')&&!el.closest('.fixed.inset-0,[role=dialog]'))continue;
+          if(el.closest(column)&&!el.closest('.fixed.inset-0,[role=dialog],[role=alertdialog],dialog'))continue;
           const panel=el.closest('.fixed.inset-0,[role=dialog],[role=alertdialog],dialog');
           if(panel||el.querySelector('.fixed.inset-0,[role=dialog],[role=alertdialog],dialog'))dismissMaintenance(panel||el);
         }else if(!watchButton||!watchButton.isConnected)details(el);
@@ -384,11 +460,22 @@
     if(row.matches('button.text-left,[data-category-id]')){category=row;categoryMemory=token(row);}
     else{channel=row;channelMemory=token(row);}
   }
+  function firstGuideItem(toChannels){
+    const known=toChannels?channelCandidates:'.overflow-y-auto button.text-left,[data-category-id]';
+    const first=document.querySelector(known);
+    if(first&&valid(first))return first;
+    // Discover unmarked inline scrollers after a category replaces the list.
+    const selector=toChannels?channels+',[data-channel-id]':'button.text-left,[data-category-id]';
+    for(const item of document.querySelectorAll(selector)){
+      if(valid(item)&&guideBox(item))return item;
+    }
+    return null;
+  }
   function switchColumn(toChannels){
-    let saved=resolve(toChannels?channelMemory:categoryMemory)|| (toChannels?channel:category);
+    const memory=toChannels?channelMemory:categoryMemory;
+    let saved=memory?resolve(memory):(toChannels?channel:category);
     if(!saved||!valid(saved)){
-      const selector=toChannels?channelCandidates:'.overflow-y-auto button.text-left';
-      saved=Array.from(document.querySelectorAll(selector)).find(valid);
+      saved=firstGuideItem(toChannels);
       if(!saved&&toChannels){const boxes=Array.from(document.querySelectorAll('.overflow-y-auto,[role=listbox],[role=grid]'));const box=boxes.find(x=>x.querySelectorAll('button:not(.text-left)').length>1);if(box)saved=Array.from(box.querySelectorAll('button:not(.text-left)')).find(valid);}
     }
     return !!saved&&focus(saved);
@@ -396,22 +483,35 @@
   function liveButton(){
     return liveNavControl();
   }
-  function stopRepeat(commit=false){
+  function stopRepeat(commit=false,keepCursor=false){
+    clearTimeout(tapTimer);tapTimer=0;tapAnchor=null;tapDir='';tapUntil=0;
     if(pending)cancelAnimationFrame(pending);if(holdTimer)clearTimeout(holdTimer);
-    pending=0;holdTimer=0;heldDir='';holdBox=null;clearFastGuide(commit);
+    pending=0;holdTimer=0;heldDir='';holdBox=null;if(!keepCursor)clearFastGuide(commit);
   }
   function guideEligible(e){return e&&e.isConnected&&!e.disabled&&!e.hidden&&e.getAttribute('aria-disabled')!=='true'&&e.getAttribute('aria-hidden')!=='true'&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';}
-  function advanceGuide(box,kind,row,dir,count,repeat){
+  function advanceGuide(box,kind,row,dir,count,repeat,visualTap=false){
     if(!box.isConnected||!row||!box.contains(row))return false;
-    let idx=indexFor(box,kind),pos=idx.positions.get(row);
-    if(pos===undefined){guideIndex.delete(box);idx=indexFor(box,kind);pos=idx.positions.get(row);}
-    if(pos===undefined)return false;
-    const sign=dir==='up'?-1:1,fast=repeat&&isFastChannel(row);let target=row;
-    for(let i=pos+sign,seen=0,moved=0;i>=0&&i<idx.rows.length&&seen<600&&moved<count;i+=sign,seen++){
-      const n=idx.rows[i];
-      if(fast){if(!n||!n.isConnected||n.disabled||n.hidden||n.getAttribute('aria-disabled')==='true'||n.getAttribute('aria-hidden')==='true')continue;}
-      else if(!guideEligible(n))continue;
-      target=n;moved++;
+    const sign=dir==='up'?-1:1,fast=(repeat||visualTap)&&isFastChannel(row);
+    let target=row,moved=0;
+    const next=sign>0?'nextElementSibling':'previousElementSibling';
+    // Most channels are consecutive siblings. Stop at group boundaries and
+    // fall back to the ordered index for nested or irregular markup.
+    if(FAST_TV&&row.matches(kind)){
+      let n=row[next];
+      for(let seen=0;n&&seen<32&&moved<count&&n.matches(kind);n=n[next],seen++){
+        if(!guideEligible(n))continue;
+        target=n;moved++;
+      }
+    }
+    if(moved<count){
+      let idx=indexFor(box,kind),pos=idx.positions.get(target);
+      if(pos===undefined){guideIndex.delete(box);idx=indexFor(box,kind);pos=idx.positions.get(target);}
+      if(pos===undefined)return false;
+      for(let i=pos+sign,seen=0;i>=0&&i<idx.rows.length&&seen<600&&moved<count;i+=sign,seen++){
+        const n=idx.rows[i];
+        if(!guideEligible(n))continue;
+        target=n;moved++;
+      }
     }
     if(target===row){
       // Virtualized lists can mount the following window only after scrolling.
@@ -423,11 +523,14 @@
       }
       if(!repeat&&dir==='up'){const top=liveButton();if(top)return focus(top);}return false;
     }
-    if(fast&&!guideEligible(target))return false;
     const bounds=box.getBoundingClientRect(),r=target.getBoundingClientRect();
     const bottom=Math.min(innerHeight,bounds.bottom)-2,top=Math.max(0,bounds.top)+2;
     const delta=r.bottom>bottom?Math.ceil(r.bottom-bottom):r.top<top?Math.floor(r.top-top):0;
-    if(delta)box.scrollTop+=delta;
+    if(delta){
+      // Leave a small margin so a run of taps does not scroll on every key.
+      const margin=fast?Math.min(r.height,Math.max(0,(bottom-top-r.height)/3)):0;
+      box.scrollTop+=delta+Math.sign(delta)*margin;
+    }
     if(fast){showFastGuide(box,target);return true;}
     if(target.tabIndex<0)target.tabIndex=0;
     try{target.focus({preventScroll:true});}catch(_){target.focus();}
@@ -435,7 +538,8 @@
   }
   function guideTick(){
     holdTimer=0;if(!heldDir||!holdBox||!holdBox.isConnected||screenNode||modal()){stopRepeat();return;}
-    const a=document.activeElement,row=fastRow&&fastRow.isConnected?fastRow:rowIn(a);
+    if(fastRow&&!currentCursor()){stopRepeat(true);return;}
+    const a=document.activeElement,row=fastRow||rowIn(a);
     if(!row||!holdBox.contains(row)){stopRepeat();return;}
     const held=performance.now()-heldSince;
     // Page-sized travel at long holds, but a short tap is always exactly one row.
@@ -443,7 +547,7 @@
     lastGuide=performance.now();advanceGuide(holdBox,holdKind,row,heldDir,count,true);
     if(heldDir)holdTimer=setTimeout(guideTick,isFastChannel(row)?(held>1200?90:held>550?95:110):(held>1200?55:held>550?65:95));
   }
-  function guideStep(a,dir,repeat){
+  function guideStep(a,dir,repeat,burst=false){
     if(!a||textInput(a)||screenNode)return false;
     if(!doc().hasAttribute('data-tv-live')){
       const candidate=a.closest('.overflow-y-auto [role=button].group');
@@ -471,15 +575,15 @@
     }
     const kind=rowSelector(row),now=performance.now();
     if(!repeat||dir!==heldDir||holdBox!==box){
-      stopRepeat();heldSince=now;heldDir=dir;holdBox=box;holdKind=kind;
-      lastGuide=now;advanceGuide(box,kind,row,dir,1,false);
+      stopRepeat(false,burst);heldSince=now;heldDir=dir;holdBox=box;holdKind=kind;
+      lastGuide=now;advanceGuide(box,kind,row,dir,1,false,burst);
       holdTimer=setTimeout(guideTick,280);return true;
     }
     // A single scheduler drives a hold, not the WebView's sometimes very large event queue.
     if(!pending&&now-lastGuide>=85&&now-heldSince<280){pending=requestAnimationFrame(()=>{pending=0;if(!heldDir||holdBox!==box)return;lastGuide=performance.now();const current=rowIn(document.activeElement);if(current)advanceGuide(box,kind,current,dir,1,true);});}
     return true;
   }
-  addEventListener('blur',()=>stopRepeat());document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRepeat();});document.addEventListener('pointerdown',()=>{if(fastRow)stopRepeat();},true);
+  addEventListener('blur',()=>stopRepeat());document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRepeat();});document.addEventListener('pointerdown',()=>{staleAnchor=null;if(tapTimer||fastRow)stopRepeat();},true);
   function move(direction){
     const scope=screenNode||modal();let a=active();
     if(!a||(scope&&!scope.contains(a))||!visible(a)||!rect(a)){
@@ -531,6 +635,8 @@
     return false;
   }
   document.addEventListener('focusin',e=>{
+    staleAnchor=null;
+    if(tapTimer||fastRow)stopRepeat();
     rememberRow(e.target);
     focusMemory=(e.target===channel?channelMemory:e.target===category?categoryMemory:token(e.target))||focusMemory;
     if(focused&&focused!==e.target)focused.classList.remove('webtv-focused');
@@ -544,9 +650,19 @@
     if(FAST_TV&&ev.repeat&&direction&&heldDir===direction&&holdBox&&holdBox.isConnected&&isFastChannel(fastRow||rowIn(document.activeElement))){
       ev.preventDefault();ev.stopImmediatePropagation();return;
     }
-    if(!ev.repeat||heldDir!==direction)stopRepeat(true);
+    const burst=!ev.repeat&&direction===tapDir&&tapAnchor===document.activeElement&&
+      performance.now()<tapUntil&&!document.fullscreenElement&&!screenNode&&!modal()&&
+      (!fastRow||(fastBox.contains(tapAnchor)&&currentCursor()));
+    const confirmRow=(ev.key==='Enter'||ev.key==='Select')&&fastRow;
+    if(!burst&&(!ev.repeat||heldDir!==direction))stopRepeat(true);
+    // A refreshed list may remove the highlighted channel before OK arrives.
+    if(direction)staleAnchor=null;
+    if((confirmRow&&document.activeElement!==confirmRow)||
+       ((ev.key==='Enter'||ev.key==='Select')&&staleAnchor&&staleAnchor===document.activeElement)){
+      ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=true;return;
+    }
     if(direction&&!document.fullscreenElement&&
-       guideStep(document.activeElement,direction,ev.repeat)){
+       guideStep(burst&&fastRow||document.activeElement,direction,ev.repeat,burst)){
       ev.preventDefault();ev.stopImmediatePropagation();return;
     }
     let a=active();
@@ -558,6 +674,11 @@
       const now=performance.now();if(ev.repeat&&now-lastMove<75)return;lastMove=now;move(direction);return;
     }
     if(ev.key==='Enter'||ev.key==='Select'){
+      if(FAST_TV&&a&&a===channel&&channelMemory&&channelMemory.channelName&&
+         channelKey(a)!==channelMemory.channelName&&!modal()&&!screenNode){
+        // React reused the focused node. Require a fresh selection.
+        ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=true;return;
+      }
       const m=modal();if(m&&(!a||!m.contains(a))){const target=Array.from(m.querySelectorAll(SELECT)).find(e=>isWatch(e)&&valid(e))||candidates(m).find(e=>valid(e)&&visible(e));if(target){focus(target);a=target;}else{ev.preventDefault();consumedEnter=true;return;}}
       if(!a){ev.preventDefault();consumedEnter=true;focus(first());return;}
       // Some Fire OS WebViews report D-pad OK as Enter without generating a DOM click.
@@ -568,7 +689,7 @@
           if(doc().hasAttribute('data-tv-live')&&a.matches('button.text-left')&&a.closest(column)){
             const previouslySelected=a.getAttribute('aria-pressed')==='true'||a.getAttribute('aria-selected')==='true'||a.getAttribute('aria-current')==='true';
             category=a;categoryMemory=token(a);
-            if(!previouslySelected){channel=null;channelMemory=null;const old=document.querySelector(channelCandidates);if(old&&old.closest(column))old.closest(column).scrollTop=0;}
+            if(!previouslySelected){channel=null;channelMemory=null;const old=firstGuideItem(true);if(old&&old.closest(column))old.closest(column).scrollTop=0;}
           }
           a.click();
         }
@@ -576,7 +697,7 @@
     }
   },true);
   document.addEventListener('keyup',ev=>{
-    if(ev.key==='ArrowUp'||ev.key==='ArrowDown')stopRepeat(true);
+    if(ev.key==='ArrowUp'||ev.key==='ArrowDown')releaseGuide(ev.key==='ArrowUp'?'up':'down');
     if((ev.key==='Enter'||ev.key==='Select')&&consumedEnter){ev.preventDefault();ev.stopImmediatePropagation();consumedEnter=false;}
   },true);
   window.__webtvBack=function(){

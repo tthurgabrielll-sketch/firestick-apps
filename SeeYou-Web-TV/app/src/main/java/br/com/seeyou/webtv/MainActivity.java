@@ -35,7 +35,19 @@ public final class MainActivity extends Activity {
     private volatile boolean authAllowed;
     private long total=-1,cache=-1,lastClean=-1;
     private boolean estimated=true;
-    private final Runnable storageTick=new Runnable(){public void run(){if(!started||closed)return;scan();handler.postDelayed(this,25000);}};
+    // Keep cache accounting and eviction out of bursts of remote input.
+    private long quietAfter;
+    private boolean busyNavigating(){return started && SystemClock.uptimeMillis()<quietAfter;}
+    private final Runnable retryCleanup=this::maybeClean;
+    private boolean deferCleanup(){
+        if(!busyNavigating())return false;
+        handler.removeCallbacks(retryCleanup);
+        handler.postDelayed(retryCleanup,Math.max(1,quietAfter-SystemClock.uptimeMillis()));
+        return true;
+    }
+    private final Runnable storageTick=new Runnable(){public void run(){if(!started||closed)return;
+        if(busyNavigating()){handler.postDelayed(this,2000);return;}
+        scan();handler.postDelayed(this,25000);}};
     private final Runnable finishLoading=()->{if(!closed&&loading){web.stopLoading();showError("O carregamento demorou demais. Tente novamente.");}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -250,6 +262,7 @@ public final class MainActivity extends Activity {
         if(e.getAction()!=KeyEvent.ACTION_DOWN)return true;
         if(click){
             if(e.getRepeatCount()!=0)return true;
+            handler.removeCallbacks(pointerHover);
             View target=custom!=null?fullScreen:web;
             long now=SystemClock.uptimeMillis();
             for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
@@ -260,7 +273,7 @@ public final class MainActivity extends Activity {
         }else{
             int rep=e.getRepeatCount();int step=Math.min(Math.max(16,root.getWidth()/22),Math.max(12,root.getWidth()/85)+rep*3);
             boolean edge=(up&&py<=step+2)||(down&&py>=root.getHeight()-step-3);
-            movePointer(left?-step:right?step:0,up?-step:down?step:0,fastTv&&(up||down)&&rep>0&&custom==null);
+            movePointer(left?-step:right?step:0,up?-step:down?step:0,fastTv&&(up||down)&&custom==null&&(rep>0||liveOnly||WebPolicy.livePage(web.getUrl())));
             // Let the web layer scroll the actual panel under the pointer, not only the screen edge.
             long now=SystemClock.uptimeMillis();
             if((up||down)&&rep>0&&custom==null&&web!=null&&!pointerScrollBusy&&now-pointerScrollAt>=65){
@@ -276,6 +289,9 @@ public final class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(web==null)return super.dispatchKeyEvent(e);
         int key=e.getKeyCode();
+        if(fastTv && (key==KeyEvent.KEYCODE_DPAD_UP || key==KeyEvent.KEYCODE_DPAD_DOWN ||
+                key==KeyEvent.KEYCODE_DPAD_LEFT || key==KeyEvent.KEYCODE_DPAD_RIGHT))
+            quietAfter=SystemClock.uptimeMillis()+1800;
         if(key==KeyEvent.KEYCODE_MENU){
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)menuDown=e.getEventTime();
             if(e.getAction()==KeyEvent.ACTION_UP){
@@ -350,10 +366,11 @@ public final class MainActivity extends Activity {
     private void maybeClean(){
         if(closed||!cleanupPending||loading||custom!=null||checkingMedia||web==null)return;
         if(!started||errorPanel.getVisibility()==View.VISIBLE){clean();return;}
+        if(deferCleanup())return;
         checkingMedia=true;
         web.evaluateJavascript("typeof window.__webtvMediaPlaying==='function'?window.__webtvMediaPlaying():true",v->{
             checkingMedia=false;if(closed||custom!=null||loading)return;
-            if("false".equals(v)){clean();if(filters!=null)filters.refresh(false);}
+            if("false".equals(v)&&!deferCleanup()){clean();if(filters!=null)filters.refresh(false);}
         });
     }
     private void clean(){
@@ -368,7 +385,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart(){super.onStart();started=true;handler.removeCallbacks(storageTick);handler.post(storageTick);}
     @Override protected void onResume(){super.onResume();if(web!=null){web.onResume();if(!pressure)web.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);}immersive();handler.postDelayed(()->{if(!closed&&filters!=null)filters.refresh(false);},1500);}
     @Override protected void onPause(){if(web!=null){web.onPause();CookieManager.getInstance().flush();}super.onPause();}
-    @Override protected void onStop(){if(web!=null)rememberLive(web.getUrl());started=false;handler.removeCallbacks(storageTick);if(custom==null&&cleanupPending&&!loading)clean();super.onStop();}
+    @Override protected void onStop(){if(web!=null)rememberLive(web.getUrl());started=false;handler.removeCallbacks(storageTick);handler.removeCallbacks(retryCleanup);if(custom==null&&cleanupPending&&!loading)clean();super.onStop();}
     @Override protected void onDestroy(){closed=true;handler.removeCallbacksAndMessages(null);if(filters!=null)filters.close();storageWorker.shutdownNow();
         if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)&&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){try{ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(null);}catch(RuntimeException ignored){}}
         if(web!=null){root.removeView(web);web.stopLoading();web.destroy();web=null;}super.onDestroy();}
