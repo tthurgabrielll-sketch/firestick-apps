@@ -11,7 +11,19 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=1920x1080:r=10 -t
 cp "$media/test.m3u8" "$media/linear"
 python3 -m http.server 8766 --directory "$media" >/tmp/acabo-catalog-http.log 2>&1 &
 server=$!
-trap 'kill "$server" 2>/dev/null || true; rm -rf "$media"; adb reverse --remove tcp:8766 || true' EXIT
+cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    adb logcat -b crash -d || true
+    adb logcat -d -s ACabo:I AndroidRuntime:E || true
+    adb shell dumpsys activity activities | tail -80 || true
+  fi
+  kill "$server" 2>/dev/null || true
+  rm -rf "$media"
+  adb reverse --remove tcp:8766 || true
+  return "$status"
+}
+trap cleanup EXIT
 adb reverse tcp:8766 tcp:8766
 python3 - <<'PY'
 import hashlib,subprocess,time
@@ -20,7 +32,10 @@ def entry(name,group,slug):
     url="http://127.0.0.1:8766/linear" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "http://127.0.0.1:8766/sem-sinal.mp4" if slug=="dead-sbt" else "https://example.invalid/"+slug
     return f'#EXTINF:-1 group-title="{group}",{name}\n{url}\n' 
 data={6:entry("SBT","Abertos","dead-sbt"),17:entry("Globo SP HD","Abertos","sp-bad")+entry("X Sports","Esportes","xsports.m3u8"),18:entry("Tennis Channel","Sports","tennis.m3u8"),19:entry("Discovery","Cinema","discovery.m3u8"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
-xml='<map>'
+# Stress the live-only parse with mixed movies and clearly foreign linear entries.
+data[0]+="".join(entry("ZZZ Filme "+str(n),"VOD","movie/fixture"+str(n)+".mp4") for n in range(5000))
+data[0]+="".join(f'#EXTINF:-1 tvg-id="foreign{n}.cn" tvg-language="Chinese" group-title="China",Foreign {n}\nhttps://example.invalid/foreign{n}.m3u8\n' for n in range(800))
+xml='<map>' 
 for i,p in enumerate(paths):
     key=hashlib.sha256(p.encode()).hexdigest()
     # Nonempty fixture for each source to avoid network fallback. All live sources share one channel.
@@ -64,6 +79,7 @@ root=screen()
 texts=[n.get("text","") for n in root.iter("node")]
 print("Default live:",texts);shot("A-Cabo-live.png")
 assert any("1080p" in x for x in texts),"Full HD playback resolution"
+assert not any("Foreign" in x for x in texts),"foreign channels excluded"
 assert all(x in texts for x in ["Filmes","Séries","Animes","Doramas","Ao vivo","Guia"]),"persistent menu and default live pane"
 assert texts.index("Ao vivo")<texts.index("Início")<texts.index("Filmes"),"live first"
 assert texts.index("Globo SP")<texts.index("Globo RJ")<texts.index("Globo MG"),"regional order"

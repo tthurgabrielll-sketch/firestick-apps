@@ -103,13 +103,8 @@ jobs:
           script: |
             sed -i "s/am start -n/am start --ez live true -n/" A-Cabo/tests/playback.sh
             bash A-Cabo/tests/playback.sh
-            adb install -r A-Cabo.apk
-            adb shell am force-stop com.acabo.tv
-            adb shell am start -n com.acabo.tv/.MainActivity
-            sleep 12
-            adb logcat -b crash -d
-            adb logcat -d -s ACabo:I AndroidRuntime:E
-            adb shell dumpsys activity activities | grep "mResumedActivity.*com.acabo.tv"
+            # catalog-ui opens the normal launcher with a seeded, entirely synthetic catalogue.
+            # No real broadcasts are opened in automated tests; the separate header check covers list reachability.
             bash A-Cabo/tests/catalog-ui.sh
 
       - name: Capturas do Fire TV emulado
