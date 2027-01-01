@@ -4,7 +4,7 @@ P=com.acabo.tv
 adb shell am force-stop "$P"
 adb install -r A-Cabo.apk
 adb shell run-as "$P" mkdir -p cache/playlists shared_prefs
-adb shell run-as "$P" rm -f cache/unified-v22.bin.gz cache/live-v22.bin.gz
+adb shell run-as "$P" rm -f cache/unified-v23.bin.gz cache/live-v23.bin.gz
 media=$(mktemp -d)
 ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=320x180:r=10 -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$media/test.mp4"
 python3 -m http.server 8766 --directory "$media" >/tmp/acabo-catalog-http.log 2>&1 &
@@ -15,9 +15,9 @@ python3 - <<'PY'
 import hashlib,subprocess,time
 paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u"]
 def entry(name,group,slug):
-    url="http://127.0.0.1:8766/test.mp4" if slug=="sp.m3u8" else "https://example.invalid/"+slug
+    url="http://127.0.0.1:8766/test.mp4" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "https://example.invalid/"+slug
     return f'#EXTINF:-1 group-title="{group}",{name}\n{url}\n' 
-data={0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
+data={5:entry("Globo SP HD","Abertos","sp-bad"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
 xml='<map>'
 for i,p in enumerate(paths):
     key=hashlib.sha256(p.encode()).hexdigest()
@@ -35,6 +35,7 @@ for i in $(seq 1 18); do
   sleep 1
 done
 adb logcat -d -s ACabo:I | grep "AutoTune Globo SP"
+adb logcat -d -s ACabo:I | grep "Tune source 2/2 Globo SP"
 adb logcat -d -s ACabo:I | grep "Video frame rendered"
 python3 - <<'PY'
 import subprocess,xml.etree.ElementTree as ET,re,time
@@ -68,6 +69,8 @@ tap(root,"Séries");time.sleep(2);root=screen();texts=[n.get("text","") for n in
 assert "Série Beta" in texts,"series grouped"
 tap(root,"Ao vivo");time.sleep(2);root=screen();names=[n.get("text","") for n in root.iter("node")];print("Live:",names)
 assert names.index("Globo SP")<names.index("Globo RJ")<names.index("Globo MG"),"regional order"
+tap(root,"Favoritos");time.sleep(1);root=screen();names=[n.get("text","") for n in root.iter("node")];print("Favorites:",names)
+assert "Globo SP" in names and "Canal Teste" not in names,"prioritized favorites only"
 PY
 adb shell am force-stop "$P"
 adb logcat -c

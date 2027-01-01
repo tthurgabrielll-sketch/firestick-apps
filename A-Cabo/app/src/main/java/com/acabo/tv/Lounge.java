@@ -54,11 +54,11 @@ final class Lounge {
    String label(){return kind==Unified.SERIES?series():c.name;}
  }
  Lounge(MainActivity m){
-    a=m;fastIndex=new FastIndex(a.getCacheDir());liveIndex=new FastIndex(a.getCacheDir(),"live-v22.bin.gz");thumbnails=new File(a.getCacheDir(),"thumb-v22");layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(0);layer.addView(shell,-1,-1);
-    nav=a.linear(1);nav.setPadding(d(10),d(14),d(10),d(12));nav.setBackgroundColor(0xff11141e);
+    a=m;fastIndex=new FastIndex(a.getCacheDir());liveIndex=new FastIndex(a.getCacheDir(),"live-v23.bin.gz");thumbnails=new File(a.getCacheDir(),"thumb-v22");layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(0);layer.addView(shell,-1,-1);
+    nav=a.linear(1);nav.setPadding(d(10),d(14),d(10),d(12));nav.setBackgroundColor(0xff101722);
     int screen=a.getResources().getConfiguration().screenWidthDp;int navWidth=screen>=1000?164:144;
     shell.addView(nav,new LinearLayout.LayoutParams(d(navWidth),-1));
-    TextView mark=a.text("A CABO",24,WHITE);mark.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));mark.setPadding(d(10),0,0,0);nav.addView(mark,-1,d(50));
+    TextView mark=a.text("A CABO",24,WHITE);mark.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));mark.setPadding(d(10),0,0,0);mark.setLetterSpacing(0.07f);nav.addView(mark,-1,d(50));
     View rule=new View(a);rule.setBackgroundColor(ACCENT);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(d(34),d(3));rp.setMargins(d(11),0,0,d(11));nav.addView(rule,rp);
     for(int i:navOrder){Button b=a.button(tabs[i],()->go(i));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);b.setPadding(d(9),0,d(5),0);b.setSingleLine();b.setTextSize(15);b.setTypeface(Typeface.create("sans-serif-medium",0));b.setCompoundDrawablePadding(d(10));b.setCompoundDrawablesWithIntrinsicBounds(new TvIcon(i,WHITE,d(19)),null,null,null);b.setId(View.generateViewId());menu.put(i,b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.setMargins(0,d(2),0,d(2));nav.addView(b,p);}
     pane=new FrameLayout(a);shell.addView(pane,new LinearLayout.LayoutParams(0,-1,1));
@@ -68,7 +68,7 @@ final class Lounge {
  }
  int d(int v){return a.dp(v);}
  void stop(){stopped=true;a.ui.removeCallbacks(refreshTask);images.shutdownNow();jobs.shutdownNow();indexer.shutdownNow();if(vod!=null)vod.close();}
- void highlight(int page){for(Map.Entry<Integer,Button> b:menu.entrySet()){boolean active=b.getKey()==page;Button btn=b.getValue();int fg=active?ACCENT:WHITE;btn.setTextColor(fg);btn.setTypeface(Typeface.create("sans-serif-medium",active?Typeface.BOLD:Typeface.NORMAL));btn.setBackground(a.focusBackground(active?0xff222f49:0xff11141e));btn.setCompoundDrawablesWithIntrinsicBounds(new TvIcon(b.getKey(),fg,d(19)),null,null,null);}}
+ void highlight(int page){for(Map.Entry<Integer,Button> b:menu.entrySet()){boolean active=b.getKey()==page;Button btn=b.getValue();int fg=active?ACCENT:WHITE;btn.setTextColor(fg);btn.setTypeface(Typeface.create("sans-serif-medium",active?Typeface.BOLD:Typeface.NORMAL));btn.setBackground(a.focusBackground(active?0xff233b61:0xff101722));btn.setCompoundDrawablesWithIntrinsicBounds(new TvIcon(b.getKey(),fg,d(19)),null,null,null);}}
  void live(){live(true);}
  void live(boolean auto){scroll.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);page=3;highlight(3);if(!a.getIntent().getBooleanExtra("live",false)){a.showUnifiedLive();if(auto)a.requestAutoTune();refreshSources(false);}a.rows.setNextFocusLeftId(menu.get(3).getId());menu.get(3).setNextFocusRightId(a.rows.getId());a.rows.requestFocus();}
  void show(){go(0);}
@@ -105,7 +105,7 @@ final class Lounge {
     for(int i:order)if(i<Catalog.PICKS.length)fetch(i,force);
  }
  void preload(){
-    List<Item> first=liveIndex.read();if(!first.isEmpty())publish(first,false);
+    new File(a.getCacheDir(),"live-v22.bin.gz").delete();new File(a.getCacheDir(),"unified-v22.bin.gz").delete();List<Item> first=liveIndex.read();if(!first.isEmpty())publish(first,false);
     List<Item> restored=fastIndex.read();
     if(!restored.isEmpty()){android.util.Log.i("ACabo","Fast index restored "+restored.size());publish(restored,false);}
     Set<Integer> fresh=new HashSet<>();boolean early=false;
@@ -120,7 +120,7 @@ final class Lounge {
  void publish(List<Item> merged,boolean persist){
     if(stopped||merged.isEmpty())return;
     migrate(merged);Map<String,List<Item>> mergedSeries=new LinkedHashMap<>();List<M3u.Channel> live=new ArrayList<>();
-    List<Item> liveItems=new ArrayList<>();for(Item it:merged){if(it.kind()==Unified.SERIES)mergedSeries.computeIfAbsent(it.groupKey,k->new ArrayList<>()).add(it);if(it.kind()==0){a.availability.key(it.c);a.channelKey(it.c);live.add(it.c);liveItems.add(it);}}
+    List<Item> liveItems=new ArrayList<>();for(Item it:merged){if(it.kind()==Unified.SERIES)mergedSeries.computeIfAbsent(it.groupKey,k->new ArrayList<>()).add(it);if(it.kind()==0){a.availability.key(it.c);a.channelKey(it.c);a.autoFavorite(it.c);live.add(it.c);liveItems.add(it);}}
     a.ui.post(()->{if(a.destroyed||stopped)return;items=merged;seriesIndex.clear();seriesIndex.putAll(mergedSeries);a.updateUnifiedLive(live);changed();});
     if(persist){liveIndex.write(liveItems);fastIndex.write(merged);}
  }
@@ -151,12 +151,13 @@ final class Lounge {
  final Runnable refreshTask=this::refreshIfReady;
  void refreshIfReady(){if(!a.destroyed&&visible()&&vod==null&&details==null)refresh();}
  void changed(){a.ui.removeCallbacks(refreshTask);a.ui.postDelayed(refreshTask,500);}
- void image(ImageView view,String url){
-    int size=view==art?720:420;String key=url+"|"+size;
+ void image(ImageView view,String url){image(view,url,view==art?720:420);}
+ void image(ImageView view,String url,int size){
+    String key=url+"|"+size;
     if(key.equals(view.getTag())&&view.getDrawable()!=null)return;
-    view.setImageDrawable(null);view.setTag(key);
+    view.setImageDrawable(null);if(size==120)view.setBackgroundColor(Color.TRANSPARENT);view.setTag(key);
     if(url==null||(!url.startsWith("https://")&&!url.startsWith("http://"))||images.isShutdown())return;
-    Bitmap hit=cache.get(key);if(hit!=null){view.setImageBitmap(hit);return;}
+    Bitmap hit=cache.get(key);if(hit!=null){if(size==120)view.setBackgroundColor(0xff34435c);view.setImageBitmap(hit);return;}
     synchronized(loading){List<java.lang.ref.WeakReference<ImageView>> waiting=loading.get(key);if(waiting!=null){waiting.add(new java.lang.ref.WeakReference<>(view));return;}waiting=new ArrayList<>();waiting.add(new java.lang.ref.WeakReference<>(view));loading.put(key,waiting);}
     try{images.execute(()->{
       Bitmap bit=null;try{
@@ -174,7 +175,7 @@ final class Lounge {
       }catch(Exception ignored){}finally{
         final Bitmap result=bit;final List<java.lang.ref.WeakReference<ImageView>> views;
         synchronized(loading){views=loading.remove(key);}
-        if(result!=null&&views!=null)a.ui.post(()->{if(!stopped)for(java.lang.ref.WeakReference<ImageView> ref:views){ImageView v=ref.get();if(v!=null&&key.equals(v.getTag()))v.setImageBitmap(result);}});
+        if(result!=null&&views!=null)a.ui.post(()->{if(!stopped)for(java.lang.ref.WeakReference<ImageView> ref:views){ImageView v=ref.get();if(v!=null&&key.equals(v.getTag())){if(size==120)v.setBackgroundColor(0xff34435c);v.setImageBitmap(result);}}});
       }
     });}catch(RejectedExecutionException e){synchronized(loading){loading.remove(key);}}
  }

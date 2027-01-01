@@ -6,9 +6,9 @@ import java.nio.charset.StandardCharsets;
 
 // Private, versioned disk index. No network or artwork required to open cached catalogue.
 final class FastIndex {
- static final int MAGIC=0x41434222, MAX_ITEMS=120000,MAX_BYTES=32*1024*1024;
+ static final int MAGIC=0x41434223, MAX_ITEMS=120000,MAX_BYTES=32*1024*1024;
  final File file;
- FastIndex(File cache){this(cache,"unified-v22.bin.gz");}
+ FastIndex(File cache){this(cache,"unified-v23.bin.gz");}
  FastIndex(File cache,String name){file=new File(cache,name);}
  static void put(DataOutputStream out,String s)throws IOException{byte[] b=(s==null?"":s).getBytes(StandardCharsets.UTF_8);if(b.length>262144)throw new IOException("metadata too long");out.writeInt(b.length);out.write(b);}
  static String get(DataInputStream in)throws IOException{int n=in.readInt();if(n<0||n>262144)throw new IOException("invalid metadata length");byte[] b=new byte[n];in.readFully(b);return new String(b,StandardCharsets.UTF_8);}

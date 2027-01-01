@@ -21,13 +21,13 @@ import java.util.concurrent.*;
 
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public final class MainActivity extends Activity {
-    static final int BG=0xff090d16, PANEL=0xff171e2c, CARD=0xff202b40, WHITE=0xfff5f7fb, MUTED=0xffb0bdcb, ACCENT=0xff90b4ff;
+    static final int BG=0xff090e17, PANEL=0xff172130, CARD=0xff202c3e, WHITE=0xfff5f7fb, MUTED=0xffb0bdcb, ACCENT=0xff90b4ff;
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
     Catalog catalog; Availability availability; boolean unifiedLive; List<M3u.Channel> unifiedChannels=new ArrayList<>(); LinearLayout home, body; FrameLayout root; TextView heading,status; EditText search;
     ListView rail, rows; List<String> paths=new ArrayList<>(), groups=new ArrayList<>(), currentPaths=new ArrayList<>();
     List<M3u.Channel> all=new ArrayList<>(), visible=new ArrayList<>(), playingList=new ArrayList<>();
-    Set<String> favorites; android.content.SharedPreferences settings;
+    Set<String> favorites,excludedDefaults; android.content.SharedPreferences settings;
     String selectedPath="countries/br.m3u", group="Todos", section="channels", family="Todas";
     volatile int generation=0; int current=-1, stream=0, retry=0; boolean playing=false, favoriteMode=false, destroyed=false;
     PlayerView playerView; ExoPlayer player; TextView overlay; FrameLayout video; Runnable timeout, retryTask, hideOverlay;
@@ -35,7 +35,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();catalog=new Catalog(this);settings=getSharedPreferences("preferences",0);
-        favorites=new HashSet<>(settings.getStringSet("favorites",new HashSet<>()));availability=new Availability(this);
+        favorites=new HashSet<>(settings.getStringSet("favorites",new HashSet<>()));excludedDefaults=new HashSet<>(settings.getStringSet("excludedDefaults",new HashSet<>()));availability=new Availability(this);
         hub=new Hub(this);selectedPath=catalog.lastPath();build();try{paths=catalog.localPaths();}catch(Exception ignored){} try{RefreshJob.schedule(this);}catch(RuntimeException ex){android.util.Log.w("ACabo","Agendamento indisponível",ex);}if(getIntent().getBooleanExtra("live",false))load(selectedPath,false);else{unifiedLive=true;selectedPath="unified/live";}lounge=new Lounge(this);
     }
     void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     TextView now,detail;
     View previous;
     String playingPath="",activeUrl="";
+    List<M3u.Stream> candidates=Collections.emptyList(); M3u.Stream activeCandidate;
     final ExecutorService directory=Executors.newSingleThreadExecutor();
     void layoutVideo(){
         if(video==null)return;
@@ -101,13 +102,13 @@ public final class MainActivity extends Activity {
         side.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(b-t!=ob-ot)v.post(()->anchor.requestLayout());});
         side.addView(anchor,new LinearLayout.LayoutParams(-1,-2));
         anchor.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff253864,0xff172742,0xff0b1225}));
-        TextView empty=text("▶   Escolha um canal",19,WHITE);empty.setGravity(Gravity.CENTER);anchor.addView(empty,new FrameLayout.LayoutParams(-1,-1));
+        TextView empty=text("Selecione um canal",18,MUTED);empty.setGravity(Gravity.CENTER);anchor.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         anchor.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(!full)layoutVideo();});
-        detail=text("TV AO VIVO",13,ACCENT);detail.setSingleLine();detail.setTypeface(null,Typeface.BOLD);
+        detail=text("TV AO VIVO",12,0xffa4c8ff);detail.setSingleLine();detail.setTypeface(null,Typeface.BOLD);
         side.addView(detail,new LinearLayout.LayoutParams(-1,dp(28)));
-        now=text("A Cabo",21,WHITE);now.setTypeface(null,Typeface.BOLD);now.setSingleLine();now.setEllipsize(TextUtils.TruncateAt.END);
-        side.addView(now,new LinearLayout.LayoutParams(-1,dp(34)));
-        Button big=button("Tela cheia",()->{if(playing)expand(true);else rows.requestFocus();});
+        now=text("A Cabo",25,WHITE);now.setTypeface(null,Typeface.BOLD);now.setSingleLine();now.setEllipsize(TextUtils.TruncateAt.END);
+        side.addView(now,new LinearLayout.LayoutParams(-1,dp(35)));
+        Button big=button("Tela cheia",()->{if(playing)expand(true);else rows.requestFocus();});big.setBackground(focusBackground(0xff2d4a77));
         LinearLayout controls=linear(LinearLayout.HORIZONTAL);
         side.addView(controls,new LinearLayout.LayoutParams(-1,dp(40)));
         controls.addView(big,new LinearLayout.LayoutParams(0,-1,1));
@@ -119,7 +120,11 @@ public final class MainActivity extends Activity {
     final ExecutorService updates=Executors.newSingleThreadExecutor();
     boolean resync;
     boolean autoPending,automaticTuning,frameReady;int autoAttempts;
-    final Runnable scanTask=()->{if(!destroyed&&!background&&unifiedLive&&home.getVisibility()==View.VISIBLE)availability.scan(unifiedChannels);};
+    final Runnable scanTask=new Runnable(){public void run(){if(!destroyed&&!background){if(unifiedLive&&home.getVisibility()==View.VISIBLE&&!full)availability.scan(unifiedChannels);healthChanged();ui.postDelayed(this,18000);}}};
+    final Runnable healthRender=()->{if(!destroyed&&home.getVisibility()==View.VISIBLE&&!full&&section.equals("channels")){renderChannels();updateCount();}if(lounge!=null)lounge.changed();};
+    void healthChanged(){ui.removeCallbacks(healthRender);ui.postDelayed(healthRender,500);}
+    void updateCount(){status.setText(visible.isEmpty()?"Nenhum canal disponível":visible.size()+" canais");}
+
     final Runnable startupSync=()->{if(!destroyed&&!background)sync(false);};
     void scheduleScan(){ui.removeCallbacks(scanTask);ui.postDelayed(scanTask,8000);}
     void requestAutoTune(){if(playing||getIntent().getBooleanExtra("live",false))return;autoAttempts=0;autoPending=true;maybeAutoTune();}
@@ -151,7 +156,7 @@ public final class MainActivity extends Activity {
         long checked=h.getLong("checked",0);
         String time=checked==0?"Ainda sem sincronização":android.text.format.DateFormat.format("dd/MM HH:mm",checked).toString();
         AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("A Cabo   /   Central")
-          .setMessage("Aplicativo 2.2.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
+          .setMessage("Aplicativo 2.3.0   ·   "+h.getString("app","Verificando…")+"\nCanais   ·   revisão "+h.getInt("rev",0)+"   ·   "+time+(h.getBoolean("offline",false)?"   ·   offline":"")+"\n\nÚltima falha neste aparelho\n"+settings.getString("problem","Nenhuma falha registrada")+"\n\nPara pedir uma correção, envie uma foto desta tela no chat.")
           .setNegativeButton("GitHub",(d,w)->tv.updates.Sources.edit(this,()->{
               if(syncing)resync=true;else sync(true);
           })).setNeutralButton("Atualizar agora",(d,w)->sync(true));
@@ -166,24 +171,24 @@ public final class MainActivity extends Activity {
     Lounge lounge;
     void build(){
         root=new FrameLayout(this);root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TR_BL,new int[]{0xff172431,BG,0xff0b0e15}));setContentView(root);
-        home=linear(LinearLayout.VERTICAL);home.setPadding(dp(24),dp(16),dp(24),dp(12));root.addView(home,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout top=linear(LinearLayout.HORIZONTAL);top.setGravity(Gravity.CENTER_VERTICAL);home.addView(top,new LinearLayout.LayoutParams(-1,dp(53)));
-        heading=text("TV ao vivo",28,WHITE);heading.setTypeface(null,Typeface.BOLD);top.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
+        home=linear(LinearLayout.VERTICAL);home.setPadding(dp(20),dp(13),dp(20),dp(8));root.addView(home,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout top=linear(LinearLayout.HORIZONTAL);top.setGravity(Gravity.CENTER_VERTICAL);home.addView(top,new LinearLayout.LayoutParams(-1,dp(49)));
+        heading=text("TV ao vivo",26,WHITE);heading.setTypeface(null,Typeface.BOLD);top.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
         addTop(top,button("Guia",()->new Guide(this).open()));
         addTop(top,button("Categorias",this::chooseGroup));
-        addTop(top,button("Favoritos",()->{cancelAutoTune();section="channels";favoriteMode=!favoriteMode;group="Todos";search.setText("");renderGroups();renderChannels();}));
-        LinearLayout sub=linear(LinearLayout.HORIZONTAL);sub.setGravity(Gravity.CENTER_VERTICAL);home.addView(sub,new LinearLayout.LayoutParams(-1,dp(49)));
+        addTop(top,button("Favoritos",()->{cancelAutoTune();section="channels";favoriteMode=!favoriteMode;group="Todos";search.setText("");renderGroups();renderChannels();updateCount();rows.requestFocus();}));
+        LinearLayout sub=linear(LinearLayout.HORIZONTAL);sub.setGravity(Gravity.CENTER_VERTICAL);home.addView(sub,new LinearLayout.LayoutParams(-1,dp(44)));
         search=new EditText(this);search.setSingleLine();search.setTextSize(16);search.setTextColor(WHITE);search.setHintTextColor(MUTED);search.setHint("Buscar canais");search.setBackground(focusBackground(PANEL));search.setPadding(dp(12),0,dp(12),0);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        sub.addView(search,new LinearLayout.LayoutParams(0,dp(41),1));search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int c){if(section.equals("lists"))renderPaths();else renderChannels();}public void afterTextChanged(Editable e){}});
+        sub.addView(search,new LinearLayout.LayoutParams(0,dp(36),1));search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int c){if(section.equals("lists"))renderPaths();else renderChannels();}public void afterTextChanged(Editable e){}});
         body=linear(LinearLayout.HORIZONTAL);home.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         rail=new ListView(this);rail.setDivider(null);rail.setDividerHeight(dp(3));rail.setSelector(shape(0,ACCENT,8));rail.setDrawSelectorOnTop(true);rail.setItemsCanFocus(false);rail.setBackground(shape(PANEL,0,12));
         body.addView(rail,new LinearLayout.LayoutParams(dp(138),-1));
-        rows=new ListView(this);rows.setId(View.generateViewId());rows.setDivider(null);rows.setDividerHeight(dp(4));rows.setSelector(shape(0,ACCENT,8));rows.setDrawSelectorOnTop(true);rows.setItemsCanFocus(false);rows.setScrollbarFadingEnabled(false);
+        rows=new ListView(this);rows.setId(View.generateViewId());rows.setDivider(null);rows.setDividerHeight(dp(3));rows.setSelector(shape(0,ACCENT,8));rows.setDrawSelectorOnTop(true);rows.setItemsCanFocus(false);rows.setScrollbarFadingEnabled(true);
         LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.setMargins(0,0,0,0);body.addView(rows,rp);preview();heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
         rail.setOnItemClickListener((p,v,pos,id)->{if(pos<0||pos>=groups.size())return;if(section.equals("lists")){family=groups.get(pos);renderPaths();}else{group=groups.get(pos);renderChannels();}rows.requestFocus();});
         rows.setOnItemClickListener((p,v,pos,id)->{if(section.equals("lists")){if(pos<0||pos>=currentPaths.size())return;String path=currentPaths.get(pos);if(Vip.PATH.equals(path))new Vip(this).menu();else choosePath(path);}else if(pos<visible.size())openPlayer(pos);});
         rows.setOnItemLongClickListener((p,v,pos,id)->{if(!section.equals("channels")||pos>=visible.size())return false;toggleFavorite(visible.get(pos));renderChannels();return true;});
-        status=text("Carregando catálogo…",13,MUTED);status.setSingleLine();home.addView(status,new LinearLayout.LayoutParams(-1,dp(28)));
+        status=text("Carregando catálogo…",12,MUTED);status.setSingleLine();home.addView(status,new LinearLayout.LayoutParams(-1,dp(23)));
         renderGroups();renderChannels();rows.requestFocus();
     }
     void fetchPaths(boolean force){directory.submit(()->{try{List<String> p=catalog.paths(force);ui.post(()->{if(destroyed)return;paths=p;if(section.equals("lists")){renderFamilies();renderPaths();}});}catch(Exception e){ui.post(()->{if(!destroyed)status.setText("Não foi possível atualizar o índice de listas.");});}});}
@@ -233,13 +238,13 @@ public final class MainActivity extends Activity {
         visible=f;if(rows.getAdapter()!=liveAdapter)rows.setAdapter(liveAdapter);else liveAdapter.notifyDataSetChanged();
         if(!oldKey.isEmpty())for(int i=0;i<f.size();i++)if(channelKey(f.get(i)).equals(oldKey)){rows.setSelection(i);break;}
     }
-    final BaseAdapter liveAdapter=new BaseAdapter(){public int getCount(){return visible.size();}public Object getItem(int p){return visible.get(p);}public boolean hasStableIds(){return true;}public long getItemId(int p){return channelKey(visible.get(p)).hashCode();}public View getView(int p,View v,android.view.ViewGroup parent){M3u.Channel c=visible.get(p);View row=rowView(v,c.name,c.group,isFavorite(c)?"★":String.format(Locale.ROOT,"%03d",p+1));return row;}};
+    final BaseAdapter liveAdapter=new BaseAdapter(){public int getCount(){return visible.size();}public Object getItem(int p){return visible.get(p);}public boolean hasStableIds(){return true;}public long getItemId(int p){return channelKey(visible.get(p)).hashCode();}public View getView(int p,View v,android.view.ViewGroup parent){M3u.Channel c=visible.get(p);return channelRow(v,c,p);}};
     final class RailAdapter extends BaseAdapter {
         final List<String> list;RailAdapter(List<String> l){list=new ArrayList<>(l);}public int getCount(){return list.size();}public Object getItem(int p){return list.get(p);}public long getItemId(int p){return p;}
         public View getView(int p,View v,android.view.ViewGroup parent){TextView t=text(list.get(p),16,WHITE);t.setPadding(dp(12),0,dp(4),0);t.setLayoutParams(new AbsListView.LayoutParams(-1,dp(44)));if(list.get(p).equals(section.equals("lists")?family:group))t.setTextColor(ACCENT);return t;}
     }
     View rowView(View reuse,String name,String sub,String tag){
-        LinearLayout row=(LinearLayout)reuse;
+        LinearLayout row=reuse!=null&&reuse.getTag() instanceof TextView[]?(LinearLayout)reuse:null;
         if(row==null){
             row=linear(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(6),0,dp(9),0);row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(61)));
@@ -259,9 +264,37 @@ public final class MainActivity extends Activity {
         a[0].setText(live?"▶":tag);a[1].setText(name);a[2].setText(live?"Sintonizado":sub);return row;
     }
     final Map<M3u.Channel,String> channelKeys=Collections.synchronizedMap(new WeakHashMap<>());
+    final Map<M3u.Channel,Boolean> autoFavorites=Collections.synchronizedMap(new WeakHashMap<>());
     String channelKey(M3u.Channel c){String k=channelKeys.get(c);if(k==null){k=Unified.liveKey(c);channelKeys.put(c,k);}return k;}
-    boolean isFavorite(M3u.Channel c){return favorites.contains(channelKey(c))||favorites.contains(c.id.isEmpty()?lower(c.name):c.id);}
-    void toggleFavorite(M3u.Channel c){String k=channelKey(c);if(isFavorite(c)){favorites.remove(k);favorites.remove(c.id.isEmpty()?lower(c.name):c.id);}else favorites.add(k);settings.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();Toast.makeText(this,favorites.contains(k)?"Favorito adicionado":"Favorito removido",Toast.LENGTH_SHORT).show();}
+    boolean autoFavorite(M3u.Channel c){Boolean b=autoFavorites.get(c);if(b==null){b=Unified.priority(c)<1000;autoFavorites.put(c,b);}return b;}
+    boolean isFavorite(M3u.Channel c){String k=channelKey(c);return favorites.contains(k)||favorites.contains(c.id.isEmpty()?lower(c.name):c.id)||autoFavorite(c)&&!excludedDefaults.contains(k);}
+    void toggleFavorite(M3u.Channel c){String k=channelKey(c);boolean was=isFavorite(c);if(was){favorites.remove(k);favorites.remove(c.id.isEmpty()?lower(c.name):c.id);excludedDefaults.add(k);}else{excludedDefaults.remove(k);favorites.add(k);}settings.edit().putStringSet("favorites",new HashSet<>(favorites)).putStringSet("excludedDefaults",new HashSet<>(excludedDefaults)).apply();Toast.makeText(this,was?"Favorito removido":"Favorito adicionado",Toast.LENGTH_SHORT).show();}
+    static final class ChannelRow {
+      TextView num,letter,name,line,star;ImageView logo;FrameLayout logoBox;
+    }
+    View channelRow(View reuse,M3u.Channel c,int position){
+      LinearLayout row;ChannelRow h;
+      if(reuse==null||!(reuse.getTag() instanceof ChannelRow)){
+        h=new ChannelRow();row=linear(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(6),0,dp(8),0);row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(53)));
+        h.num=text("",12,MUTED);h.num.setGravity(Gravity.CENTER);row.addView(h.num,new LinearLayout.LayoutParams(dp(32),-1));
+        h.logoBox=new FrameLayout(this);h.logoBox.setBackground(shape(0xff34435c,0,8));h.logoBox.setClipToOutline(true);
+        row.addView(h.logoBox,new LinearLayout.LayoutParams(dp(42),dp(36)));
+        h.letter=text("",15,WHITE);h.letter.setGravity(Gravity.CENTER);h.letter.setTypeface(null,Typeface.BOLD);h.logoBox.addView(h.letter,-1,-1);
+        h.logo=new ImageView(this);h.logo.setScaleType(ImageView.ScaleType.FIT_CENTER);h.logo.setPadding(dp(4),dp(4),dp(4),dp(4));h.logoBox.addView(h.logo,-1,-1);
+        LinearLayout names=linear(LinearLayout.VERTICAL);names.setGravity(Gravity.CENTER_VERTICAL);names.setPadding(dp(10),0,dp(3),0);row.addView(names,new LinearLayout.LayoutParams(0,-1,1));
+        h.name=text("",18,WHITE);h.name.setTypeface(null,Typeface.BOLD);h.name.setSingleLine();h.name.setEllipsize(TextUtils.TruncateAt.END);names.addView(h.name);
+        h.line=text("",12,MUTED);h.line.setSingleLine();h.line.setEllipsize(TextUtils.TruncateAt.END);names.addView(h.line);
+        h.star=text("",16,ACCENT);h.star.setGravity(Gravity.CENTER);row.addView(h.star,new LinearLayout.LayoutParams(dp(22),-1));
+        StateListDrawable d=new StateListDrawable();d.addState(new int[]{android.R.attr.state_selected},shape(0xff2c4d80,0xffa4c8ff,8));d.addState(new int[]{android.R.attr.state_activated},shape(0xff273c5f,0xff5778ac,8));d.addState(new int[]{},shape(0xff172130,0,8));row.setBackground(d);row.setTag(h);
+      }else{row=(LinearLayout)reuse;h=(ChannelRow)row.getTag();}
+      boolean live=playing&&current>=0&&current<playingList.size()&&channelKey(c).equals(channelKey(playingList.get(current)));
+      row.setActivated(live);h.num.setText(live?"▶":String.format(Locale.ROOT,"%02d",position+1));h.name.setText(c.name);h.line.setText(live?(frameReady?"Sintonizado":"Sintonizando…"):c.group);h.star.setText(isFavorite(c)?"★":"");
+      String label=c.name.trim();h.letter.setText(label.isEmpty()?"TV":label.substring(0,Math.min(2,label.length())).toUpperCase(Locale.ROOT));
+      // Logos only after startup playback; no network competition while tuning.
+      if(lounge!=null&&(!playing||frameReady)&&!c.logo.isEmpty()){h.letter.setVisibility(View.VISIBLE);lounge.image(h.logo,c.logo,120);}
+      else {h.logo.setTag(null);h.logo.setImageDrawable(null);h.logo.setBackgroundColor(Color.TRANSPARENT);h.letter.setVisibility(View.VISIBLE);}
+      return row;
+    }
     void openPlayer(int pos){
         cancelAutoTune();
         if(background||destroyed||pos<0||pos>=visible.size()||availability.hidden(visible.get(pos))||visible.get(pos).streams.isEmpty())return;
@@ -270,9 +303,10 @@ public final class MainActivity extends Activity {
             closePlayer();detail.setText("Falha no player • escolha outro canal");
         }
     }
-    void startPreview(int pos){if(playing&&activeUrl.equals(visible.get(pos).streams.get(0).url)&&player!=null){expand(true);return;}
-        playingPath=selectedPath;playingList=visible;current=pos;playing=true;frameReady=false;
+    void startPreview(int pos){if(playing&&current>=0&&current<playingList.size()&&channelKey(playingList.get(current)).equals(channelKey(visible.get(pos)))&&player!=null){expand(true);return;}
+        playingPath=selectedPath;playingList=visible;current=pos;playing=true;frameReady=false;prepareCandidates();
         if(video!=null){stream=0;retry=0;tune();return;}
+        if(anchor.getChildCount()>0)anchor.getChildAt(0).setVisibility(View.INVISIBLE);
         video=new FrameLayout(this);video.setClipChildren(true);video.setBackgroundColor(Color.BLACK);root.addView(video,new FrameLayout.LayoutParams(1,1));
         playerView=new PlayerView(this);playerView.setUseController(false);playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);video.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
         overlay=text("",18,WHITE);overlay.setPadding(dp(22),dp(12),dp(22),dp(12));overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x55101b2b,0xf5081221,0xff081221}));overlay.setTextSize(16);overlay.setMaxLines(3);FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,dp(94),Gravity.BOTTOM);video.addView(overlay,p);video.setOnClickListener(v->expand(!full));video.setFocusable(false);video.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);layoutVideo();stream=0;retry=0;tune();
@@ -288,19 +322,23 @@ public final class MainActivity extends Activity {
             try{if(playerView!=null)playerView.setPlayer(null);}catch(RuntimeException ex){android.util.Log.w("ACabo","Detach",ex);}
             try{old.release();}catch(RuntimeException ex){android.util.Log.w("ACabo","Release",ex);}
         }}
+    void prepareCandidates(){if(current<0||current>=playingList.size()){candidates=Collections.emptyList();return;}M3u.Channel old=playingList.get(current),target=old;
+       if(unifiedLive){String identity=channelKey(old);for(M3u.Channel c:unifiedChannels)if(channelKey(c).equals(identity)){target=c;break;}}
+       candidates=availability.candidates(target);stream=0;retry=0;activeCandidate=null;frameReady=false;
+    }
     void tune(){
         releasePlayer();if(!playing||current<0||current>=playingList.size())return;M3u.Channel ch=playingList.get(current);
-        setPicture(false);now.setText(ch.name);activeUrl=ch.streams.get(0).url;rows.invalidateViews();
+        frameReady=false;setPicture(false);now.setText(ch.name);rows.invalidateViews();
         if(background)return;
-        if(stream>=ch.streams.size()){if(availability.online()){boolean advance=automaticTuning&&autoAttempts<3;availability.fail(ch);closePlayer();detail.setText("Canal indisponível · removido");now.setText("A Cabo");if(lounge!=null)lounge.changed();if(advance){autoPending=true;maybeAutoTune();}}else{automaticTuning=false;showOverlay("Sem internet · OK para reconectar",false);}return;}
-        M3u.Stream s=ch.streams.get(stream);showOverlay("Conectando à fonte "+(stream+1)+"/"+ch.streams.size(),false);
+        if(stream>=candidates.size()){if(availability.online()){boolean advance=automaticTuning&&autoAttempts<8;closePlayer();detail.setText("Canal sem fonte ativa");now.setText("A Cabo");healthChanged();if(advance){autoPending=true;maybeAutoTune();}}else{automaticTuning=false;showOverlay("Sem internet · OK para reconectar",false);}return;}
+        M3u.Stream s=candidates.get(stream);activeCandidate=s;activeUrl=s.url;android.util.Log.i("ACabo","Tune source "+(stream+1)+"/"+candidates.size()+" "+ch.name);showOverlay(stream==0?"Sintonizando…":"Buscando outra transmissão…",false);
         int token=playbackToken;
         try {
             DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(6000).setReadTimeoutMs(9000).setAllowCrossProtocolRedirects(false).setUserAgent("A-Cabo/1.0").setDefaultRequestProperties(s.headers);
             DefaultDataSource.Factory ds=new DefaultDataSource.Factory(this,http);
             player=new ExoPlayer.Builder(this,new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)).setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(2500,12000,500,900).setTargetBufferBytes(10*1024*1024).build()).setMediaSourceFactory(new DefaultMediaSourceFactory(ds)).build();playerView.setPlayer(player);
             player.addListener(new Player.Listener(){
-                @Override public void onRenderedFirstFrame(){if(token==playbackToken){frameReady=true;automaticTuning=false;availability.worked(ch);settings.edit().putString("last:"+playingPath,channelKey(ch)).apply();android.util.Log.i("ACabo","Video frame rendered");}}
+                @Override public void onRenderedFirstFrame(){if(token==playbackToken){frameReady=true;automaticTuning=false;availability.worked(s);rows.invalidateViews();settings.edit().putString("last:"+playingPath,channelKey(ch)).apply();android.util.Log.i("ACabo","Video frame rendered");}}
                 @Override public void onPlaybackStateChanged(int state){if(token!=playbackToken)return;if(state==Player.STATE_READY){if(timeout!=null)ui.removeCallbacks(timeout);showOverlay("Ao vivo",true);}else if(state==Player.STATE_ENDED){ui.post(()->fail(token)); }else if(state==Player.STATE_BUFFERING){showOverlay("Carregando vídeo…",false);armTimeout(token);}}
                 @Override public void onPlayerError(PlaybackException e){if(token==playbackToken)problem(playingPath,ch.name+" #"+(stream+1),e.getErrorCodeName());ui.post(()->fail(token));}
             });
@@ -308,20 +346,20 @@ public final class MainActivity extends Activity {
         }catch(Exception e){fail(token);}
     }
     void armTimeout(int token){if(timeout!=null)ui.removeCallbacks(timeout);timeout=()->{if(token==playbackToken)problem(playingPath,playingList.get(current).name,"Tempo esgotado");fail(token);};ui.postDelayed(timeout,10000);}
-    void fail(int token){if(!playing||token!=playbackToken)return;releasePlayer();showOverlay("Reconectando…",false);if(!automaticTuning&&retry==0&&playingList.get(current).streams.size()==1){retry=1;}else{retry=0;stream++;}retryTask=()->{if(playing&&!background)tune();};ui.postDelayed(retryTask,350);}
-    void next(int delta){cancelAutoTune();if(playingList.isEmpty())return;for(int n=0;n<playingList.size();n++){current=(current+delta+playingList.size())%playingList.size();if(!availability.hidden(playingList.get(current))){stream=0;retry=0;tune();return;}}closePlayer();}
-    void closePlayer(){cancelAutoTune();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);if(video!=null)root.removeView(video);video=null;overlay=null;playerView=null;playing=false;full=false;home.setVisibility(View.VISIBLE);renderChannels();rows.requestFocus();immersive();}
+    void fail(int token){if(!playing||token!=playbackToken)return;if(activeCandidate!=null)availability.fail(activeCandidate,false);releasePlayer();showOverlay("Buscando outra transmissão…",false);stream++;retry=0;healthChanged();retryTask=()->{if(playing&&!background)tune();};ui.postDelayed(retryTask,350);}
+    void next(int delta){cancelAutoTune();if(playingList.isEmpty())return;for(int n=0;n<playingList.size();n++){current=(current+delta+playingList.size())%playingList.size();if(!availability.hidden(playingList.get(current))){prepareCandidates();tune();return;}}closePlayer();}
+    void closePlayer(){cancelAutoTune();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);if(video!=null)root.removeView(video);video=null;overlay=null;playerView=null;if(anchor.getChildCount()>0)anchor.getChildAt(0).setVisibility(View.VISIBLE);playing=false;full=false;home.setVisibility(View.VISIBLE);renderChannels();rows.requestFocus();immersive();}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(full&&e.getAction()==KeyEvent.ACTION_DOWN){switch(e.getKeyCode()){
         case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_CHANNEL_DOWN: next(-1);return true;
         case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_CHANNEL_UP: next(1);return true;
         case KeyEvent.KEYCODE_MEDIA_PLAY: case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: if(player!=null){player.seekToDefaultPosition();player.play();showOverlay("Ao vivo",true);}return true;
         case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_MENU: if(e.getRepeatCount()==0)setPicture(true);return true;
         case KeyEvent.KEYCODE_DPAD_UP: toggleFavorite(playingList.get(current));return true;
-        case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: if(player==null){stream=0;retry=0;tune();}else showOverlay("Ao vivo",true);return true;
+        case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: if(player==null){prepareCandidates();tune();}else showOverlay("Ao vivo",true);return true;
         case KeyEvent.KEYCODE_BACK: return super.dispatchKeyEvent(e);
     }}return super.dispatchKeyEvent(e);}
     @Override public void onBackPressed(){if(lounge!=null&&lounge.visible()){if(lounge.vod!=null){lounge.vod.close();return;}if(lounge.details!=null){lounge.go(lounge.page);return;}lounge.live();return;}if(full){expand(false);return;}if(playing&&section.equals("channels")&&!favoriteMode){closePlayer();detail.setText("TV AO VIVO");now.setText("A Cabo");return;}if(section.equals("lists")||favoriteMode){section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();return;}super.onBackPressed();}
     @Override public void onStop(){super.onStop();background=true;ui.removeCallbacks(startupSync);ui.removeCallbacks(scanTask);if(lounge!=null&&lounge.vod!=null)lounge.vod.release();if(playing)releasePlayer();}
-    @Override public void onStart(){super.onStart();background=false;ui.removeCallbacks(startupSync);ui.postDelayed(startupSync,9000);maybeAutoTune();scheduleScan();if(lounge!=null&&!getIntent().getBooleanExtra("live",false))lounge.refreshSources(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){stream=0;retry=0;tune();}}
-    @Override public void onDestroy(){destroyed=true;ui.removeCallbacks(startupSync);ui.removeCallbacks(scanTask);if(lounge!=null)lounge.stop();if(availability!=null)availability.close();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
+    @Override public void onStart(){super.onStart();background=false;ui.removeCallbacks(startupSync);ui.postDelayed(startupSync,9000);maybeAutoTune();scheduleScan();if(lounge!=null&&!getIntent().getBooleanExtra("live",false))lounge.refreshSources(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){prepareCandidates();tune();}}
+    @Override public void onDestroy(){destroyed=true;ui.removeCallbacks(startupSync);ui.removeCallbacks(scanTask);if(lounge!=null)lounge.stop();if(availability!=null)availability.close();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);ui.removeCallbacks(healthRender);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
 }

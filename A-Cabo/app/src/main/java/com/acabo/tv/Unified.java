@@ -23,8 +23,14 @@ final class Unified {
         Matcher m=Pattern.compile("spor(?:t\\s*)?tv\\s*(\\d{1,2})?").matcher(n);
         if(m.find()&&!n.contains("portugal"))return "sportv "+(m.group(1)==null?"1":m.group(1));
         String label=norm(clean(c.name));
-        if(label.matches("(?:sbt|sbt nacional|sbt network|sbt sp|sbt sao paulo|sbt hd|sbt fhd)"))return "sbt";
-        if(label.matches("(?:band|band nacional|band sp|band sao paulo|rede bandeirantes|bandeirantes)"))return "band";
+        // National feeds only: do not confuse different regions or international ESPN.
+        if(label.matches("(?:tv )?sbt(?: nacional| network| sp| sao paulo)?"))return "sbt";
+        if(label.matches("(?:tv )?(?:record|rede record|record tv)(?: nacional| sp| sao paulo)?"))return "record";
+        if(label.matches("(?:tv )?(?:band|rede bandeirantes|bandeirantes)(?: nacional| sp| sao paulo)?"))return "band";
+        if(label.matches("(?:tv globo|rede globo|globo)(?: nacional)?"))return "globo nacional";
+        Matcher espn=Pattern.compile("^(?:espn)\\s*(\\d{1,2})?(?:\\s*(?:brasil|brazil|br))?$").matcher(label);
+        if(espn.matches())return "espn "+(espn.group(1)==null?"1":espn.group(1));
+        if(label.matches("(?:x\\s*sports?|xports|xsports)(?: brasil| br)?"))return "xsports";
         if(label.startsWith("premiere")&&!label.contains("filme")){
             Matcher p=Pattern.compile("premiere\\s*(?:clubes|fc)?\\s*(\\d{1,2})?").matcher(label);if(p.find())return "premiere "+(p.group(1)==null?"1":p.group(1));
         }
@@ -32,16 +38,16 @@ final class Unified {
         return "";
     }
     static int priority(M3u.Channel c){
-        String p=preferred(c);if(p.equals("globo sp"))return 0;if(p.equals("globo rj"))return 1;if(p.equals("globo mg"))return 2;
-        if(p.startsWith("sportv "))return 10+number(p,1);if(p.equals("sbt"))return 40;if(p.equals("band"))return 41;
-        if(p.startsWith("premiere "))return 50+number(p,1);if(p.equals("combate"))return 85;return 1000;
+        String p=preferred(c);if(p.equals("globo sp"))return 0;if(p.equals("globo rj"))return 1;if(p.equals("globo mg"))return 2;if(p.equals("globo nacional"))return 3;
+        if(p.startsWith("sportv "))return 10+number(p,1);if(p.equals("sbt"))return 40;if(p.equals("record"))return 41;if(p.equals("band"))return 42;
+        if(p.startsWith("premiere "))return 50+number(p,1);if(p.startsWith("espn "))return 70+number(p,1);if(p.equals("xsports"))return 83;if(p.equals("combate"))return 85;return 1000;
     }
     static int number(String s,int fallback){try{Matcher m=Pattern.compile("\\d+").matcher(s);return m.find()?Integer.parseInt(m.group()):fallback;}catch(Exception e){return fallback;}}
     static String liveKey(M3u.Channel c){
         String p=preferred(c);if(!p.isEmpty())return "live:"+p;
         String n=norm(clean(c.name));return "live:"+(n.isEmpty()?norm(c.id):n);
     }
-    static String liveName(M3u.Channel c){String p=preferred(c);switch(p){case "globo sp":return "Globo SP";case "globo rj":return "Globo RJ";case "globo mg":return "Globo MG";case "sbt":return "SBT";case "band":return "Band";case "combate":return "Combate";default:if(p.startsWith("sportv "))return "SporTV "+p.substring(7);if(p.startsWith("premiere "))return "Premiere "+p.substring(9);return clean(c.name);}}
+    static String liveName(M3u.Channel c){String p=preferred(c);switch(p){case "globo sp":return "Globo SP";case "globo rj":return "Globo RJ";case "globo mg":return "Globo MG";case "sbt":return "SBT";case "band":return "Band";case "record":return "Record";case "globo nacional":return "Globo";case "xsports":return "X Sports";case "combate":return "Combate";default:if(p.startsWith("sportv "))return "SporTV "+p.substring(7);if(p.startsWith("premiere "))return "Premiere "+p.substring(9);if(p.startsWith("espn "))return p.equals("espn 1")?"ESPN":"ESPN "+p.substring(5);return clean(c.name);}}
     static int kind(M3u.Channel c,int hint){
         String g=norm(c.group); 
         if(EPISODE.matcher(c.name).find())return SERIES;
