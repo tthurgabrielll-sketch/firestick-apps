@@ -22,6 +22,8 @@ final class Availability {
     String streamKey(M3u.Stream stream){String id=keys.get(stream);if(id==null){id=Unified.uuid(stream.url+"|"+new TreeMap<>(stream.headers));keys.put(stream,id);}return id;}
     String key(M3u.Channel c){for(M3u.Stream stream:c.streams)streamKey(stream);return Unified.liveKey(c);}
     long lastGood(M3u.Stream stream){return prefs.getLong("ok:"+streamKey(stream),0);}
+    boolean knownHls(M3u.Stream stream){return System.currentTimeMillis()-prefs.getLong("hls:"+streamKey(stream),0)<HealthPolicy.GOOD;}
+    void rememberHls(M3u.Stream stream){prefs.edit().putLong("hls:"+streamKey(stream),System.currentTimeMillis()).apply();}
     long contacted(M3u.Stream stream){return prefs.getLong("http:"+streamKey(stream),0);}
     boolean bad(M3u.Stream stream){long until=prefs.getLong("bad:"+streamKey(stream),0);long now=System.currentTimeMillis();if(until>now){nextExpiry=Math.min(nextExpiry,until);return true;}return false;}
     boolean hidden(M3u.Channel c){if(c.streams.isEmpty())return true;for(M3u.Stream stream:c.streams)if(!bad(stream))return false;return true;}

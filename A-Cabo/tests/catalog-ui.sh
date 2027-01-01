@@ -6,7 +6,9 @@ adb install -r A-Cabo.apk
 adb shell run-as "$P" mkdir -p cache/playlists shared_prefs
 adb shell run-as "$P" rm -f cache/unified-v25.bin.gz cache/live-v25.bin.gz
 media=$(mktemp -d)
-ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=320x180:r=10 -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$media/test.mp4"
+# Full HD fixture, low-complexity original monochrome frames; HLS path intentionally has no suffix.
+ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=1920x1080:r=10 -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 20 -sc_threshold 0 -hls_time 2 -hls_list_size 0 -hls_playlist_type vod "$media/test.m3u8"
+cp "$media/test.m3u8" "$media/linear"
 python3 -m http.server 8766 --directory "$media" >/tmp/acabo-catalog-http.log 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$media"; adb reverse --remove tcp:8766 || true' EXIT
@@ -15,7 +17,7 @@ python3 - <<'PY'
 import hashlib,subprocess,time
 paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u"]
 def entry(name,group,slug):
-    url="http://127.0.0.1:8766/test.mp4" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "http://127.0.0.1:8766/sem-sinal.mp4" if slug=="dead-sbt" else "https://example.invalid/"+slug
+    url="http://127.0.0.1:8766/linear" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "http://127.0.0.1:8766/sem-sinal.mp4" if slug=="dead-sbt" else "https://example.invalid/"+slug
     return f'#EXTINF:-1 group-title="{group}",{name}\n{url}\n' 
 data={6:entry("SBT","Abertos","dead-sbt"),17:entry("Globo SP HD","Abertos","sp-bad")+entry("X Sports","Esportes","xsports.m3u8"),18:entry("Tennis Channel","Sports","tennis.m3u8"),19:entry("Discovery","Cinema","discovery.m3u8"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
 xml='<map>'
@@ -30,7 +32,7 @@ subprocess.run(["adb","shell","run-as com.acabo.tv sh -c 'cat > shared_prefs/cat
 PY
 adb logcat -c
 adb shell am start -n "$P/.MainActivity"
-for i in $(seq 1 18); do
+for i in $(seq 1 30); do
   if adb logcat -d -s ACabo:I | grep -q "Video frame rendered"; then break; fi
   sleep 1
 done
@@ -61,6 +63,7 @@ def tap(tree,text):
 root=screen()
 texts=[n.get("text","") for n in root.iter("node")]
 print("Default live:",texts);shot("A-Cabo-live.png")
+assert any("1080p" in x for x in texts),"Full HD playback resolution"
 assert all(x in texts for x in ["Filmes","Séries","Animes","Doramas","Ao vivo","Guia"]),"persistent menu and default live pane"
 assert texts.index("Ao vivo")<texts.index("Início")<texts.index("Filmes"),"live first"
 assert texts.index("Globo SP")<texts.index("Globo RJ")<texts.index("Globo MG"),"regional order"
@@ -105,11 +108,14 @@ time.sleep(.4);root=screen()
 names=[n.get("text","") for n in root.iter("node")]
 print("After failed SBT:",names)
 assert "SBT" not in names,"fully failed channel must not stay in live list"
+subprocess.run(["adb","shell","am","send-trim-memory","com.acabo.tv","RUNNING_LOW"],check=False)
+time.sleep(1);root=screen()
+assert any(n.get("text")=="Ao vivo" for n in root.iter("node")),"still responsive after memory trim"
 PY
 adb shell am force-stop "$P"
 adb logcat -c
 adb shell am start -n "$P/.MainActivity"
-for i in $(seq 1 12); do
+for i in $(seq 1 20); do
   if adb logcat -d -s ACabo:I | grep -q "Video frame rendered"; then break; fi
   sleep 1
 done

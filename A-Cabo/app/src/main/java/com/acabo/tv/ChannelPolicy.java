@@ -38,5 +38,19 @@ final class ChannelPolicy {
    if((index==10||index==19||index==1||index==16)&&extraConfirmed(n))return 4;
    if(index==17)return 12;if(index==1||index==16)return 14;if(index==5||index==6)return 18;if(index==18||index==19)return 20;if(index==0)return 60;return 30;
  }
+ static String group(M3u.Channel c){
+   String g=Unified.norm(c.group),n=label(c),p=Unified.preferred(c);
+   if(g.equals("sports"))return "Esportes";
+   if(g.equals("news")||g.equals("noticias"))return "Notícias";
+   if(g.equals("movies")||g.equals("cinema")||g.equals("filmes e series"))return "Filmes e séries";
+   if(g.equals("abertos")||g.equals("tv aberta")||g.equals("broadcast"))return "Abertos";
+   if(g.isEmpty()||g.equals("outros")||g.equals("undefined")||g.equals("general")){
+     if(sports(n)||p.startsWith("sportv")||p.startsWith("espn")||p.startsWith("premiere"))return "Esportes";
+     if(n.contains("news")||n.contains("noticias"))return "Notícias";
+     if(extraConfirmed(n)||n.matches(".*(?:axn|sony|nickelodeon|telecine).*"))return "Filmes e séries";
+     if(openConfirmed(n)||p.startsWith("globo")||p.equals("sbt")||p.equals("record")||p.equals("band"))return "Abertos";
+   }
+   return c.group;
+ }
  static int qualityPenalty(String name){String n=Unified.norm(name);return n.matches(".*\\b(?:4k|uhd|2160p|8k)\\b.*")?5:n.matches(".*\\b(?:sd|480p)\\b.*")?2:0;}
 }

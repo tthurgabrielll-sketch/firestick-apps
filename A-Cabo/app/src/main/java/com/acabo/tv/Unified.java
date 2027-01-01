@@ -88,7 +88,7 @@ final class Unified {
         Entry(int i,int k,M3u.Channel c,String id){index=i;kind=k;rank=k==LIVE?priority(c):1000;int[] ep=k==SERIES?episode(c):new int[]{0,0};season=ep[0];episodeNo=ep[1];sortName=norm(clean(c.name));key="u."+uuid(id);groupKey=k==SERIES?seriesKey(c):key;facet=facet(c,i);channel=copy(c,k,i);legacy.add(legacyKey(i,c));}
     }
     static M3u.Channel copy(M3u.Channel c,int k,int index){
-        M3u.Channel r=new M3u.Channel(c.id,k==LIVE?liveName(c):clean(c.name),c.group,c.logo);
+        M3u.Channel r=new M3u.Channel(c.id,k==LIVE?liveName(c):clean(c.name),k==LIVE?ChannelPolicy.group(c):c.group,c.logo);
         r.synopsis=c.synopsis;r.year=year(c);r.rating=c.rating;r.language=c.language;r.country=c.country;for(M3u.Stream stream:c.streams)r.streams.add(prefer(stream,c,index,k));return r;
     }
     static M3u.Stream prefer(M3u.Stream s,M3u.Channel c,int index,int kind){int rank=kind==LIVE?Math.min(s.preference,ChannelPolicy.sourceRank(index,c)+ChannelPolicy.qualityPenalty(c.name)):s.preference;return rank==s.preference?s:new M3u.Stream(s.url,s.headers,rank);}

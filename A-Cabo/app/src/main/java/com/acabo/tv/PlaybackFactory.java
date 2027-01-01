@@ -33,6 +33,6 @@ final class PlaybackFactory {
  }
  static boolean canTryHls(String url,androidx.media3.common.PlaybackException e){
    String low=url.toLowerCase(java.util.Locale.ROOT);
-   return !low.contains(".m3u8")&&!low.contains(".mpd")&&!low.contains(".mp4")&&!low.contains(".mkv")&&!low.startsWith("rtsp:")&&e.errorCode==androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNRECOGNIZED;
+   return !low.contains(".m3u8")&&!low.contains(".mpd")&&!low.contains(".mp4")&&!low.contains(".mkv")&&!low.startsWith("rtsp:")&&(e.getErrorCodeName().equals("ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED")||e.getErrorCodeName().equals("ERROR_CODE_PARSING_CONTAINER_MALFORMED"));
  }
 }
