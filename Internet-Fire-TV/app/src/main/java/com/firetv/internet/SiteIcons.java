@@ -18,7 +18,7 @@ final class SiteIcons {
         try{byte[] digest=MessageDigest.getInstance("SHA-256").digest(host.getBytes("UTF-8"));StringBuilder s=new StringBuilder();for(byte b:digest)s.append(String.format(Locale.ROOT,"%02x",b&255));return new File(dir,s+".png");}catch(Exception e){return null;}
     }
     Bitmap get(String url){File f=path(url);return f!=null&&f.isFile()&&f.length()<131072?BitmapFactory.decodeFile(f.getPath()):null;}
-    void remember(String url,Bitmap icon){File f=path(url);if(f==null||icon.isRecycled()||worker.isShutdown())return;try{Bitmap copy=Bitmap.createScaledBitmap(icon,64,64,true);worker.execute(()->save(f,copy));}catch(Exception ignored){}}
+    void remember(String url,Bitmap icon){File f=path(url);if(f==null||icon.isRecycled()||worker.isShutdown())return;try{Bitmap scaled=Bitmap.createScaledBitmap(icon,64,64,true);Bitmap copy=scaled.copy(Bitmap.Config.ARGB_8888,false);if(copy==null)return;worker.execute(()->save(f,copy));}catch(Exception ignored){}}
     private void save(File f,Bitmap b){
         if(b==null)return;dir.mkdirs();File tmp=new File(dir,f.getName()+".tmp");try(FileOutputStream out=new FileOutputStream(tmp)){b.compress(Bitmap.CompressFormat.PNG,100,out);}catch(Exception e){tmp.delete();return;}if(!tmp.renameTo(f))tmp.delete();
     }

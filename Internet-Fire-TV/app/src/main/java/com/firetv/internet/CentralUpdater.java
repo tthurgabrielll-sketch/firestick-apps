@@ -21,12 +21,13 @@ final class CentralUpdater {
     private final Activity a;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private boolean busy;
+    private ProgressDialog progress;
     private volatile boolean ready;
     CentralUpdater(Activity a){this.a=a;}
     private File output(){return new File(a.getFilesDir(),"updates/Internet.apk");}
     void check(){
-        if(busy)return;busy=true;
-        ProgressDialog progress=new ProgressDialog(a);progress.setMessage("Consultando a Central Fire TV…");progress.setCancelable(false);progress.show();
+        if(busy||worker.isShutdown()||a.isFinishing()||a.isDestroyed())return;busy=true;ready=false;
+        progress=new ProgressDialog(a);progress.setMessage("Consultando a Central Fire TV…");progress.setCancelable(false);progress.show();
         worker.execute(()->{
             String error=null;int newer=0;try{
                 int installed=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionCode;
@@ -45,7 +46,7 @@ final class CentralUpdater {
             }catch(Exception e){error=e.getMessage()==null?"Falha de conexão ou assinatura":e.getMessage();}
             String problem=error;int code=newer;
             a.runOnUiThread(()->{
-                busy=false;if(a.isFinishing()||a.isDestroyed())return;progress.dismiss();
+                busy=false;if(progress!=null){try{progress.dismiss();}catch(RuntimeException ignored){}progress=null;}if(a.isFinishing()||a.isDestroyed())return;
                 if(problem!=null)new AlertDialog.Builder(a).setTitle("Central").setMessage(problem).setPositiveButton("OK",null).show();
                 else if(code==0)new AlertDialog.Builder(a).setTitle("Central").setMessage("Nenhuma versão superior publicada.").setPositiveButton("OK",null).show();
                 else new AlertDialog.Builder(a).setTitle("Atualização verificada").setMessage("Versão "+code+" pronta. O Fire OS pode pedir autorização e confirmação para instalar.").setPositiveButton("Instalar",(d,w)->install()).setNegativeButton("Agora não",null).show();
@@ -82,5 +83,5 @@ final class CentralUpdater {
     }
     private static byte[] fetch(String url,int cap)throws Exception{HttpURLConnection c=connect(url);try(InputStream in=c.getInputStream();ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>cap)throw new IOException("Manifesto grande");o.write(b,0,n);}return o.toByteArray();}finally{c.disconnect();}}
     private static void download(String url,File out,String hash)throws Exception{HttpURLConnection c=connect(url);MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=c.getInputStream();OutputStream o=new FileOutputStream(out)){byte[] b=new byte[32768];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>MAX_APK)throw new IOException("APK grande demais");o.write(b,0,n);d.update(b,0,n);}if(total==0||!hex(d.digest()).equals(hash))throw new IOException("SHA-256 não confere");}finally{c.disconnect();}}
-    void close(){worker.shutdownNow();}
+    void close(){worker.shutdownNow();ready=false;if(progress!=null){try{progress.dismiss();}catch(RuntimeException ignored){}progress=null;}}
 }

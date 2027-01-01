@@ -7,7 +7,7 @@ import java.util.*;
 final class BookmarkStore {
     static class Item {
         final String name,url;
-        Item(String name,String url){this.name=name;this.url=url;}
+        Item(String name,String url){this.name=name==null||name.trim().isEmpty()?Urls.host(url):name.trim();this.url=url;}
     }
     final SharedPreferences prefs;
     final ArrayList<Item> favorites,history;
@@ -21,10 +21,13 @@ final class BookmarkStore {
                 new Item("Multicanais • 1","https://multicanaistv.bid"),new Item("Multicanais • 2","https://multicanaishd.ad"));
             save("favorites",favorites);
         }
+        if(!prefs.getBoolean("favorite_order_104",false)){
+            BookmarkOrder.prioritize(favorites,item->item.name);save("favorites",favorites);prefs.edit().putBoolean("favorite_order_104",true).apply();
+        }
     }
     private ArrayList<Item> load(String key){
         ArrayList<Item> a=new ArrayList<>();try{JSONArray arr=new JSONArray(prefs.getString(key,"[]"));
-            for(int i=0;i<arr.length();i++){JSONObject o=arr.getJSONObject(i);String u=o.getString("url");if(Urls.web(u))a.add(new Item(o.getString("name"),u));}
+            for(int i=0;i<arr.length()&&a.size()<(key.equals("favorites")?80:100);i++){JSONObject o=arr.optJSONObject(i);if(o==null)continue;String u=o.optString("url","");if(Urls.web(u))a.add(new Item(o.optString("name",""),u));}
         }catch(Exception ignored){}return a;
     }
     private void save(String key,List<Item> a){

@@ -54,8 +54,9 @@ final class HomeView extends ScrollView {
         int tileW=TvUi.dp(c,Math.max(125,(w-2*(int)(pad/c.getResources().getDisplayMetrics().density)-36)/5));
         int tileH=Math.max(TvUi.dp(c,102),Math.min(TvUi.dp(c,155),(tileW*10)/16));
         View first=null;
+        int addIndex=BookmarkOrder.addIndex(store.favorites.size());
         for(int i=0;i<=store.favorites.size();i++){
-            final int idx=i;boolean add=i==store.favorites.size();BookmarkStore.Item item=add?null:store.favorites.get(i);
+            final int idx=BookmarkOrder.sourceIndex(i,addIndex);boolean add=idx<0;BookmarkStore.Item item=add?null:store.favorites.get(idx);
             String name=add?"Adicionar":item.name;
             LinearLayout card=TvUi.column(c);card.setGravity(Gravity.CENTER);card.setPadding(TvUi.dp(c,7),TvUi.dp(c,8),TvUi.dp(c,7),TvUi.dp(c,8));
             card.setFocusable(true);card.setClickable(true);card.setBackground(tileState(c,name));card.setContentDescription(name);

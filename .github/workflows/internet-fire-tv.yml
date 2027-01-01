@@ -22,9 +22,10 @@ jobs:
         working-directory: Internet-Fire-TV
         run: |
           mkdir -p /tmp/internet-tests
-          javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine,DnsPacket}.java tests/PolicyTest.java
+          javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine,DnsPacket,BookmarkOrder}.java tests/PolicyTest.java
           java -cp /tmp/internet-tests com.firetv.internet.PolicyTest
           node --check app/src/main/assets/shield.js
+          node tests/shield-test.cjs
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '11076708'

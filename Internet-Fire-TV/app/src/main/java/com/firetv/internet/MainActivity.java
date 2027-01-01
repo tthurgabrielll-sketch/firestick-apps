@@ -56,7 +56,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private final Runnable maintenance=new Runnable(){public void run(){measure(false);ui.postDelayed(this,CACHE_INTERVAL);}};
     private final Runnable shieldCounter=new Runnable(){public void run(){
         if(home!=null)home.updateProtection();
-        if(web!=null&&foreground&&!atHome&&fullView==null&&!pageLoading){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
+        if(web!=null&&foreground&&!atHome&&fullView==null&&!pageLoading&&toolbar!=null&&toolbar.getVisibility()==View.VISIBLE){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
         ui.postDelayed(this,1000);
     }};
     @Override public void onCreate(Bundle state){
@@ -71,10 +71,15 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         ui.post(clock);ui.postDelayed(maintenance,CACHE_INTERVAL);ui.post(shieldCounter);
         // Intercepta também recursos de service worker quando suportado pela WebView.
         try{ServiceWorkerController sc=ServiceWorkerController.getInstance();sc.getServiceWorkerWebSettings().setAllowFileAccess(false);sc.getServiceWorkerWebSettings().setAllowContentAccess(false);
-            sc.setServiceWorkerClient(new ServiceWorkerClient(){@Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){return intercept(r);}});
+            sc.setServiceWorkerClient(new WorkerClient(this));
         }catch(RuntimeException|LinkageError ignored){}
         if(state!=null&&!state.getBoolean("home",true)&&!tabs.get(active).url.isEmpty())showBrowser();
         route(getIntent());
+    }
+    private static final class WorkerClient extends ServiceWorkerClient {
+        private final java.lang.ref.WeakReference<MainActivity> owner;
+        WorkerClient(MainActivity a){owner=new java.lang.ref.WeakReference<>(a);}
+        @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){MainActivity a=owner.get();return a==null||a.isDestroyed()?null:a.intercept(r);}
     }
     private String readAsset(String file){try(InputStream in=getAssets().open(file);ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[4096];for(int n;(n=in.read(b))!=-1;)o.write(b,0,n);return o.toString("UTF-8");}catch(IOException e){return "";}}
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
@@ -149,7 +154,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void navigate(String url){
         if(!Urls.web(url)){toast("Endereço HTTP/HTTPS inválido");return;}
         if(shield&&filters.blocks(url,url)){lastIssue="Domínio bloqueado pelo escudo: "+Urls.host(url);toast(lastIssue);blocked.incrementAndGet();return;}
-        if(atHome){Tab t=tabs.get(active);if(web==null)t.url="";showBrowser();}
+        exitFullscreen();if(atHome){Tab t=tabs.get(active);if(web==null){t.url="";t.snapshot=null;}showBrowser();}
         applySiteSettings(url);authorize(url);lastIssue="Carregando…";pageLoading=true;web.loadUrl(url);
     }
     private boolean explicitlyAllowed(String to){boolean ok=SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);if(ok){allowedOnce="";allowedUntil=0;}return ok;}
@@ -181,14 +186,14 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             if(Urls.web(url)){pageLoading=true;applySiteSettings(url);currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
         }
         @Override public void onPageFinished(WebView v,String url){
-            if(v!=web)return;
+            if(v!=web||!Objects.equals(url,v.getUrl()))return;
             if(Urls.web(url)){icons.fetchVisited(url);currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
             pageLoading=false;if("Carregando…".equals(lastIssue))lastIssue="Página carregada";if(shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);CookieManager.getInstance().flush();
         }
         @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
             if(v==web&&r.isForMainFrame()){pageLoading=false;lastIssue="Falha de carregamento ("+e.getErrorCode()+"): "+e.getDescription();if(foreground&&!atHome)toast("Página não carregou. Menu → Diagnóstico.");}
         }
-        @Override public void onPageCommitVisible(WebView v,String url){if(v==web&&shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);}
+        @Override public void onPageCommitVisible(WebView v,String url){if(v==web&&shield&&Urls.web(url)&&Objects.equals(url,v.getUrl()))v.evaluateJavascript(shieldSource(),null);}
         @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){if(v==web&&r.isForMainFrame()){pageLoading=false;lastIssue="Resposta HTTP "+response.getStatusCode();}}
         @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();lastIssue="Certificado HTTPS inválido";pageLoading=false;toast("Certificado HTTPS inválido: acesso cancelado.");}
         @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
@@ -209,7 +214,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
         @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
         @Override public void onShowCustomView(View v,CustomViewCallback callback){
-            if(fullView!=null){callback.onCustomViewHidden();return;}
+            if(fullView!=null||atHome||web==null||isFinishing()){callback.onCustomViewHidden();return;}
             fullView=v;fullCallback=callback;fullscreenLayer=new FrameLayout(MainActivity.this);fullscreenLayer.setBackgroundColor(android.graphics.Color.BLACK);
             fullscreenLayer.addView(v,new FrameLayout.LayoutParams(-1,-1));root.addView(fullscreenLayer,new FrameLayout.LayoutParams(-1,-1));
             pointer=new PointerLayer(MainActivity.this);fullscreenLayer.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;v.requestFocus();immersive();
@@ -221,6 +226,11 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         FrameLayout overlay=fullscreenLayer;fullscreenLayer=null;fullView=null;WebChromeClient.CustomViewCallback cb=fullCallback;fullCallback=null;
         if(overlay!=null)root.removeView(overlay);if(cb!=null)cb.onCustomViewHidden();
         if(!atHome&&webArea!=null&&web!=null){pointer=new PointerLayer(this);while(webArea.getChildCount()>1)webArea.removeViewAt(webArea.getChildCount()-1);webArea.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;web.requestFocus();}immersive();
+    }
+    private void goBackPage(){
+        if(web==null||!web.canGoBack()){showHome();return;}WebBackForwardList list=web.copyBackForwardList();int ix=list.getCurrentIndex()-1;
+        if(ix>=0){WebHistoryItem item=list.getItemAtIndex(ix);if(item!=null&&Urls.web(item.getUrl())){applySiteSettings(item.getUrl());authorize(item.getUrl());}}
+        web.goBack();
     }
     private void pauseMedia(){if(web!=null)web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);}
     private void hibernate(boolean snapshot){
@@ -243,7 +253,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override public void google(){navigate("https://www.google.com/");}
     @Override public void vpn(){
         boolean running=DnsVpnService.active||DnsVpnService.starting;
-        String message=running?"A camada VPN DNS do navegador está ativa. Domínios bloqueados: "+DnsVpnService.blocked.get()+". Desativar agora?":"A VPN local filtra somente DNS do Internet. As consultas permitidas são enviadas por HTTPS à Cloudflare (1.1.1.1). Não altera seu IP público, não intercepta HTTPS e pode substituir outra VPN ativa. Alguns anúncios na mesma origem, inclusive em vídeo, ainda podem aparecer.";
+        String message=running?"A camada VPN DNS do navegador está ativa. Domínios bloqueados: "+DnsVpnService.blocked.get()+". Desativar agora?":"A VPN local filtra somente DNS do Internet. As consultas permitidas são enviadas por HTTPS à Cloudflare (1.1.1.1). Não altera seu IP público, não intercepta HTTPS e pode substituir outra VPN ativa. Alguns anúncios na mesma origem, inclusive em vídeo, ainda podem aparecer.\n\nÚltimo estado: "+DnsVpnService.lastStatus;
         new AlertDialog.Builder(this).setTitle("Proteção VPN DNS").setMessage(message).setPositiveButton(running?"Desativar":"Ativar",(d,w)->{
             if(running){stopService(new Intent(this,DnsVpnService.class));return;}
             try{Intent consent=android.net.VpnService.prepare(this);if(consent!=null)startActivityForResult(consent,702);else startVpn();}catch(Exception e){toast("VPN não disponível neste Fire OS");}
@@ -295,14 +305,14 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void diagnostic(){
         if(web==null)return;
         String host=Urls.host(currentPage);if(host.isEmpty()){toast("Abra uma página primeiro");return;}
-        String status=lastIssue+"\n\nSite: "+host+"\nBloqueios: "+(blocked.get()+popupCount)+"\nVPN DNS: "+(DnsVpnService.active?"Ativa":"Inativa")+"\nCompatibilidade do player: "+(host.equals(compatHost)?"Ativa":"Inativa");
+        String status=lastIssue+"\n\nSite: "+host+"\nBloqueios: "+(blocked.get()+popupCount)+"\nVPN DNS: "+(DnsVpnService.active?"Ativa":"Inativa")+" ("+DnsVpnService.lastStatus+")"+"\nCompatibilidade do player: "+(host.equals(compatHost)?"Ativa":"Inativa");
         AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Diagnóstico da página").setMessage(status).setNegativeButton("Fechar",null).setPositiveButton("Recarregar",(a,b)->{lastIssue="Carregando…";web.reload();});
         d.setNeutralButton("Compatibilidade do player",(a,b)->new AlertDialog.Builder(this).setTitle("Compatibilidade só neste site").setMessage("Permite cookies de terceiros e reduz a filtragem visual neste domínio. O bloqueio de rede e de janelas novas permanece ativo. Desative se não for necessário.").setNegativeButton("Cancelar",null).setPositiveButton(host.equals(compatHost)?"Desativar":"Ativar",(x,y)->{compatHost=host.equals(compatHost)?"":host;configureShield();applySiteSettings(currentPage);web.reload();}).show());d.show();
     }
     private void browserMenu(){
         String[] entries={"Endereço ou pesquisa","Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Mostrar / ocultar barra","Modo foco / cursor","Escudo e bloqueios","Configurações","Central • Atualizar","Diagnóstico da página","VPN DNS","Recarregar sem VPN"};
         new AlertDialog.Builder(this).setTitle("Internet").setItems(entries,(d,w)->{
-            switch(w){case 0:address();break;case 1:showHome();break;case 2:tabs();break;case 3:add();break;case 4:history();break;case 5:web.reload();break;case 6:if(web.canGoBack())web.goBack();else showHome();break;
+            switch(w){case 0:address();break;case 1:showHome();break;case 2:tabs();break;case 3:add();break;case 4:history();break;case 5:web.reload();break;case 6:goBackPage();break;
                 case 7:boolean visible=toolbar.getVisibility()!=View.VISIBLE;toolbar.setVisibility(visible?View.VISIBLE:View.GONE);pointerMode=!visible;pointer.setVisibility(visible?View.GONE:View.VISIBLE);if(visible)menuButton.requestFocus();else web.requestFocus();break;
                 case 8:pointerMode=!pointerMode;pointer.setVisibility(pointerMode?View.VISIBLE:View.GONE);web.requestFocus();toast(pointerMode?"Cursor ativo":"Foco nativo ativo");break;
                 case 9:shieldDialog();break;case 10:settings();break;case 11:update();break;case 12:diagnostic();break;case 13:vpn();break;case 14:if(!DnsVpnService.active){web.reload();break;}new AlertDialog.Builder(this).setTitle("Testar sem VPN").setMessage("Desativa apenas a VPN DNS. O escudo de anúncios continua ligado.").setNegativeButton("Cancelar",null).setPositiveButton("Testar",(x,y)->{stopService(new Intent(this,DnsVpnService.class));ui.postDelayed(()->{if(web!=null&&!atHome)web.reload();},800);}).show();break;}
@@ -350,7 +360,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override public void onBackPressed(){
         if(fullView!=null){exitFullscreen();return;}
         if(atHome){finish();return;}
-        if(web!=null&&web.canGoBack()){web.goBack();return;}
+        if(web!=null&&web.canGoBack()){goBackPage();return;}
         if(tabs.size()>1){closeTab();return;}showHome();
     }
     @Override protected void onStart(){super.onStart();foreground=true;if(web!=null&&!atHome){web.onResume();web.resumeTimers();}}

@@ -56,6 +56,13 @@ public class PolicyTest {
         ok(f.blocks("https://youtube.com/api/stats/ads","https://youtube.com"));
         ok(f.blocks("https://r1.googlevideo.com/videoplayback","https://ordinary.test"));
         ok(!f.blocksDomain("r1.googlevideo.com"));
+        java.util.List<String> order=new java.util.ArrayList<>(java.util.Arrays.asList("Outro A","Multicanais • 2","YouTube","FuteMAX • 1","Google","Pobreflix • 2","Multicanais • 1","Outro B"));
+        BookmarkOrder.prioritize(order,x->x);
+        ok(order.equals(java.util.Arrays.asList("Google","YouTube","Pobreflix • 2","Multicanais • 1","FuteMAX • 1","Multicanais • 2","Outro A","Outro B")));
+        ok(BookmarkOrder.addIndex(order.size())==6);ok(BookmarkOrder.sourceIndex(6,6)==-1);ok(BookmarkOrder.sourceIndex(7,6)==6);ok(BookmarkOrder.sourceIndex(5,6)==5);ok(BookmarkOrder.addIndex(2)==2);
+        byte[] bad=nx.clone();bad[13]='z';ok(!p.validResponse(bad));bad=nx.clone();bad[bad.length-1]=2;ok(!p.validResponse(bad));ok(!p.validResponse(java.util.Arrays.copyOf(nx,12)));
+        byte[] tcp=new byte[40];tcp[0]=0x45;tcp[9]=6;tcp[16]=10;tcp[17]=111;tcp[19]=1;DnsPacket.put(tcp,22,53);ok(DnsPacket.tcpDns(tcp,tcp.length));ok(!DnsPacket.tcpDns(tcp,3));
+        byte[] probe=DnsPacket.probe();ok(!DnsPacket.validProbe(probe));probe=java.util.Arrays.copyOf(probe,probe.length+16);probe[2]=(byte)0x81;probe[3]=(byte)0x80;DnsPacket.put(probe,6,1);ok(DnsPacket.validProbe(probe));
         System.out.println("PASS: "+checks+" testes de política");
     }
 }

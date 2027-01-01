@@ -17,6 +17,9 @@ import javax.net.ssl.HttpsURLConnection;
 /** VPN DNS split tunnel. Only DNS to the virtual resolver is routed here; no TLS interception or remote traffic tunnel. */
 public final class DnsVpnService extends VpnService {
     static volatile boolean active=false,starting=false;
+    static volatile String lastStatus="Desativada";
+    private volatile boolean destroyed=false;
+    private Thread preflight;
     static final AtomicInteger blocked=new AtomicInteger();
     private volatile boolean running;
     private volatile FilterEngine rules=new FilterEngine();
@@ -28,24 +31,31 @@ public final class DnsVpnService extends VpnService {
     private final Handler main=new Handler(Looper.getMainLooper());
     private static final String CHANNEL="internet_dns",STOP="com.firetv.internet.STOP_DNS";
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&STOP.equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(i!=null&&STOP.equals(i.getAction())){lastStatus="Desativada pelo usuário";stopSelf();return START_NOT_STICKY;}
         if(running||starting)return START_NOT_STICKY;
-        starting=true;
+        starting=true;lastStatus="Verificando conexão com o DNS";
+        try{notification();}catch(Exception e){lastStatus="Notificação VPN indisponível";starting=false;stopSelf();return START_NOT_STICKY;}
+        preflight=new Thread(()->{
+            byte[] reply=resolve(DnsPacket.probe());
+            main.post(()->{if(destroyed||!starting)return;if(!DnsPacket.validProbe(reply)){lastStatus="DNS HTTPS indisponível; escudo mantido";stopSelf();return;}establishTunnel();});
+        },"internet-dns-check");preflight.start();
+        return START_NOT_STICKY;
+    }
+    private void establishTunnel(){
+        if(destroyed||!starting)return;
         try{
-            notification();
             Builder b=new Builder().setSession("Internet • DNS protegido").setMtu(9000).setBlocking(true)
                 .addAddress("10.111.0.2",32).addRoute("10.111.0.1",32).addDnsServer("10.111.0.1")
                 .allowFamily(OsConstants.AF_INET6).addAllowedApplication(getPackageName());
             tun=b.establish();
             if(tun==null)throw new IOException("VPN consent required");
             try(java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("seed_filters.txt"),"UTF-8"))){rules.read(r);}catch(IOException ignored){}
-            blocked.set(0);failures.set(0);running=true;active=true;starting=false;
+            blocked.set(0);failures.set(0);running=true;active=true;starting=false;lastStatus="Proteção DNS ativa";
             pool=new ThreadPoolExecutor(4,4,15,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.AbortPolicy());
             refresh=Executors.newSingleThreadScheduledExecutor();
             refresh.scheduleWithFixedDelay(()->{if(running)rules=FilterStore.diskRules(this);},0,10,TimeUnit.MINUTES);
             reader=new Thread(this::readLoop,"internet-dns-tun");reader.start();
-        }catch(Exception e){starting=false;stopSelf();}
-        return START_NOT_STICKY;
+        }catch(Exception e){lastStatus="Fire OS não estabeleceu o túnel";starting=false;stopSelf();}
     }
     private void notification(){
         NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -62,6 +72,7 @@ public final class DnsVpnService extends VpnService {
         try{
             while(running){
                 int n=in.read(data);if(n<0)break;
+                if(DnsPacket.tcpDns(data,n)){lastStatus="DNS TCP detectado; VPN desligada para manter a conexão";main.post(this::stopSelf);break;}
                 DnsPacket packet=DnsPacket.parse(data,n);if(packet==null)continue;
                 try{pool.execute(()->handle(packet,out));}catch(RejectedExecutionException e){write(out,packet.reply(packet.error(2)));}
             }
@@ -73,7 +84,7 @@ public final class DnsVpnService extends VpnService {
         if(rules.blocksDomain(p.name)){blocked.incrementAndGet();answer=p.error(3);}
         else {
             answer=resolve(p.q);
-            if(!p.validResponse(answer)){answer=p.error(2);if(failures.incrementAndGet()>=4)main.post(this::stopSelf);}
+            if(!p.validResponse(answer)){answer=p.error(2);if(failures.incrementAndGet()>=4){lastStatus="DNS indisponível; VPN desligada para manter a conexão";main.post(this::stopSelf);}}
             else failures.set(0);
         }
         write(out,p.reply(answer));
@@ -85,7 +96,7 @@ public final class DnsVpnService extends VpnService {
     private Network underlying(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);if(cm==null)return null;
         Network activeNetwork=cm.getActiveNetwork();if(usable(cm,activeNetwork))return activeNetwork;
-        for(Network n:cm.getAllNetworks())if(usable(cm,n))return n;return null;
+        Network fallback=null;for(Network n:cm.getAllNetworks())if(usable(cm,n)){NetworkCapabilities c=cm.getNetworkCapabilities(n);if(c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return n;if(fallback==null)fallback=n;}return fallback;
     }
     private static boolean usable(ConnectivityManager cm,Network n){if(n==null)return false;NetworkCapabilities c=cm.getNetworkCapabilities(n);return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);}
     private byte[] resolve(byte[] q){byte[] first=resolveAt(q,"1.1.1.1");return first!=null?first:resolveAt(q,"1.0.0.1");}
@@ -107,9 +118,9 @@ public final class DnsVpnService extends VpnService {
             }
         }catch(Exception e){return null;}finally{if(conn!=null)conn.disconnect();}
     }
-    @Override public void onRevoke(){stopSelf();}
+    @Override public void onRevoke(){lastStatus="Permissão de VPN revogada";stopSelf();}
     @Override public void onDestroy(){
-        running=false;active=false;starting=false;
+        destroyed=true;running=false;active=false;starting=false;if(preflight!=null)preflight.interrupt();if(lastStatus.equals("Proteção DNS ativa")||lastStatus.equals("Verificando conexão com o DNS"))lastStatus="Desativada";
         if(refresh!=null)refresh.shutdownNow();if(pool!=null)pool.shutdownNow();
         if(tun!=null)try{tun.close();}catch(IOException ignored){}tun=null;
         if(reader!=null)reader.interrupt();stopForeground(true);super.onDestroy();

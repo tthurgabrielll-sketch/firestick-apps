@@ -1,5 +1,5 @@
 # Internet — Fire TV Stick
-Navegador Android nativo original, versionName 1.1.1, versionCode 103, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
+Navegador Android nativo original, versionName 1.1.2, versionCode 104, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
 
 ## Estrutura
 - `app/src/main/AndroidManifest.xml`: launcher TV, landscape, intents da Central e instalador.
@@ -58,3 +58,10 @@ O botão VPN na Home ou Configurações pede confirmação e autorização Andro
 - Fullscreen sobre WebView ainda anexada; limpeza automática de cache quando em Home, e não no meio da reprodução. Manual permanece disponível.
 - Menu Diagnóstico: erro de rede/HTTP, compatibilidade temporária por domínio (cookies de terceiros e menos CSS, mantém filtros de rede), e teste sem VPN mediante confirmação. A VPN agora vincula consultas HTTPS à rede física e tem resolver secundário.
 - Testes de política e JavaScript, compilação CI; reprodução e login no aparelho exigem validação real.
+
+## Revisão de estabilidade 1.1.2
+- Ordem inicial de favoritos migrada uma vez, mantendo atalhos adicionais e alterações posteriores. Adicionar aparece depois dos seis primeiros.
+- Voltar do controle remoto autoriza o destino do histórico; WebView não grava callback de finalização de página anterior. Service worker não retém Activity destruída; coleta de contagem de bloqueios dispensada quando barra está oculta.
+- VPN realiza teste DNS HTTPS antes de assumir o DNS, valida a pergunta das respostas, desliga com motivo visível em caso de DNS TCP não suportado ou falhas. O escudo permanece ativo.
+- Atualizador fecha progresso ao destruir Activity, não usa resultado de uma verificação anterior e continua exigindo assinatura/pacote/hash.
+- Política automatizada cobre ordenação, mapeamento de cliques, DNS/redirect e JavaScript. Teste físico de sites e reprodução não substituído pelo build.
