@@ -1,0 +1,36 @@
+package com.acabo.tv;
+
+import android.app.AlertDialog;
+import java.util.*;
+import android.widget.Toast;
+
+// Device-local report: names and counts, not addresses, headers, passwords or tokens.
+final class Diagnostics {
+    final MainActivity a;
+    Diagnostics(MainActivity a){this.a=a;}
+    void open(){
+        List<M3u.Channel> channels=a.unifiedChannels;List<M3u.Channel> report=new ArrayList<>();
+        int confirmed=0,hidden=0,pending=0,alternatives=0,blocked=0;
+        for(M3u.Channel c:channels){
+            if(a.availability.hidden(c))hidden++;else if(a.availability.proven(c))confirmed++;else pending++;
+            alternatives+=c.streams.size();blocked+=c.streams.size()-a.availability.usable(c);
+            if(a.isFavorite(c)||a.availability.hidden(c))report.add(c);
+        }
+        String summary=channels.size()+" canais · "+alternatives+" fontes\n"+confirmed+" com vídeo confirmado · "+hidden+" ocultos · "+pending+" pendentes\n"+blocked+" fontes em espera\n\nO teste HTTP verifica o servidor, não garante imagem. A reprodução confirma a fonte.";
+        if(a.lounge!=null)summary+="\n\nListas: "+a.lounge.sourceStatus();
+        String[] names=new String[report.size()];for(int i=0;i<report.size();i++){M3u.Channel c=report.get(i);names[i]=c.name+"  •  "+a.availability.state(c)+"  ("+a.availability.usable(c)+"/"+c.streams.size()+")";}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("Diagnóstico de canais").setMessage(summary)
+          .setPositiveButton("Ver emissoras",(d,w)->new AlertDialog.Builder(a).setTitle("Favoritos e canais suspensos").setItems(names,(x,i)->detail(report.get(i))).setNegativeButton("Voltar",(x,i)->open()).show())
+          .setNeutralButton(a.confirmedOnly?"Mostrar todos":"Só confirmados",(d,w)->{a.confirmedOnly=!a.confirmedOnly;if(a.lounge!=null)a.lounge.live(false);a.renderChannels();a.updateCount();if(a.confirmedOnly&&a.visible.isEmpty())Toast.makeText(a,"Nenhum canal confirmado ainda. Volte ao diagnóstico para mostrar todos.",Toast.LENGTH_LONG).show();})
+          .setNegativeButton("Fechar",null);
+        dialog.show();
+    }
+    void detail(M3u.Channel c){
+        String msg=a.availability.state(c)+"\n"+a.availability.usable(c)+" de "+c.streams.size()+" fontes em tentativa elegível";
+        if(a.availability.hidden(c)||a.availability.usable(c)<c.streams.size())msg+="\nÚltima falha: "+a.availability.failureReason(c);
+        new AlertDialog.Builder(a).setTitle(c.name).setMessage(msg)
+          .setPositiveButton("Sintonizar",(d,w)->{if(a.availability.hidden(c))a.availability.retry(c);a.tuneDiagnostic(c);})
+          .setNeutralButton("Rever fontes",(d,w)->{a.availability.retry(c);a.healthChanged();open();})
+          .setNegativeButton("Voltar",(d,w)->open()).show();
+    }
+}

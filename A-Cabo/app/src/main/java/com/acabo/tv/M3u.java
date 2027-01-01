@@ -54,6 +54,8 @@ public final class M3u {
                 continue;
             }
             if(line.startsWith("#")) continue;
+            // Orphan lines and missing names cannot be shown as channel names (may contain tokens).
+            if(!info||name.trim().isEmpty()){info=false;headers.clear();continue;}
             String url=line;
             int pipe=url.indexOf('|');
             if(pipe>0) {
@@ -74,10 +76,10 @@ public final class M3u {
                 URI u=new URI(url);
                 if(!u.isAbsolute()&&base!=null)u=new URI(base).resolve(u);
                 String scheme=u.getScheme();
-                if(scheme==null||!(scheme.equalsIgnoreCase("http")||scheme.equalsIgnoreCase("https")||scheme.equalsIgnoreCase("rtsp"))||u.getHost()==null)continue;
+                if(scheme==null||!(scheme.equalsIgnoreCase("http")||scheme.equalsIgnoreCase("https")||scheme.equalsIgnoreCase("rtsp"))||u.getHost()==null){info=false;headers.clear();continue;}
                 url=u.toString();
-            }catch(Exception e){continue;}
-            String label=info&&!name.isEmpty()?name:url;
+            }catch(Exception e){info=false;headers.clear();continue;}
+            String label=name;
             String lowerBase=base==null?"":base.toLowerCase(Locale.ROOT);
             boolean vod=lowerBase.matches(".*(?:/filmes(?:-hd)?|/series(?:-hd)?|/dorama)\\.m3u(?:[?#].*)?$")||label.matches("(?i).*(?:S\\d+\\s*E\\d+|\\d+x\\d+|epis[oó]dio\\s*\\d+).*");
             String key=vod?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.isEmpty()?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT)+"|"+label.toLowerCase(Locale.ROOT);

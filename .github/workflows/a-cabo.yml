@@ -28,9 +28,10 @@ jobs:
       - name: Unit test M3U parser
         run: |
           mkdir -p /tmp/acabo-test
-          javac -d /tmp/acabo-test A-Cabo/app/src/main/java/com/acabo/tv/M3u.java A-Cabo/app/src/main/java/com/acabo/tv/Unified.java A-Cabo/tests/M3uTest.java A-Cabo/tests/UnifiedTest.java
+          javac -d /tmp/acabo-test A-Cabo/app/src/main/java/com/acabo/tv/M3u.java A-Cabo/app/src/main/java/com/acabo/tv/Unified.java A-Cabo/app/src/main/java/com/acabo/tv/HealthPolicy.java A-Cabo/tests/M3uTest.java A-Cabo/tests/UnifiedTest.java A-Cabo/tests/HealthTest.java
           java -cp /tmp/acabo-test M3uTest
           java -cp /tmp/acabo-test com.acabo.tv.UnifiedTest
+          java -cp /tmp/acabo-test com.acabo.tv.HealthTest
       - name: Build APK
         working-directory: A-Cabo
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
@@ -108,3 +109,11 @@ jobs:
             adb shell dumpsys activity activities | grep "mResumedActivity.*com.acabo.tv"
             adb logcat -b crash -d
             bash A-Cabo/tests/catalog-ui.sh
+
+      - name: Capturas do Fire TV emulado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acabo-telas
+          path: A-Cabo-*.png
+          if-no-files-found: ignore

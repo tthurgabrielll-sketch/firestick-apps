@@ -31,6 +31,8 @@ public final class UnifiedTest {
   check(same.size()==3,"episodes grouped and deduped "+same.size());check(Unified.episode(same.get(0).channel)[1]==1,"chronological episode order");check(same.get(1).channel.streams.size()==2,"episode stream fallback");
   check(s.stream().anyMatch(e->e.facet.equals("Animes")),"anime classification");check(s.stream().anyMatch(e->e.facet.equals("Doramas")),"dorama classification");
   check(Unified.kind(source(ch("Drama S01E01","Outros","video.m3u8")).get(0),0)==2,"mixed playlist episode");
+  M3u.Channel pt=new M3u.Channel("SportTV1.pt","Sport TV 1","Portugal","");M3u.Channel br=new M3u.Channel("SporTV.br","SporTV 1","Esportes","");
+  check(!Unified.liveKey(pt).equals(Unified.liveKey(br)),"Portuguese Sport TV distinct from Brazilian SporTV");
   System.out.println("PASS: unified catalog, dedup, episodes, groups and priority");
  }
 }

@@ -16,7 +16,8 @@ final class Unified {
     static String regionName(M3u.Channel c){return norm(c.name+" "+c.id);}
     static String preferred(M3u.Channel c){
         String label=norm(clean(c.name)).replaceFirst("^(?:br|brasil|brazil) ","");
-        String n=regionName(c);
+        String n=regionName(c);String origin=norm(c.group+" "+c.id);
+        boolean foreign=origin.matches(".*\\b(?:portugal|eua|usa|mexico|argentina|espanha|spain|deportes)\\b.*")||c.id.toLowerCase(Locale.ROOT).matches(".*[.](?:pt|us|mx|ar|es)$");
         // Match the main metropolitan transmission, not regional affiliates with the same state.
         if(label.matches("(?:tv |rede )?globo (?:sp|sao paulo|paulista)"))return "globo sp";
         if(label.matches("(?:tv |rede )?globo (?:rj|rio de janeiro|rio)"))return "globo rj";
@@ -29,15 +30,15 @@ final class Unified {
             return "globo nacional";
         }
         Matcher m=Pattern.compile("^spor(?:t\\s*)?tv\\s*(\\d{1,2})?$").matcher(label);
-        if(m.matches()&&!n.contains("portugal"))return "sportv "+(m.group(1)==null?"1":m.group(1));
+        if(m.matches()&&!foreign&&!n.contains("portugal"))return "sportv "+(m.group(1)==null?"1":m.group(1));
         if(label.matches("(?:tv )?sbt(?: nacional| network| sp| sao paulo)?"))return "sbt";
         if(label.matches("(?:tv )?(?:record|rede record|record tv)(?: nacional| sp| sao paulo)?"))return "record";
         if(label.matches("(?:tv )?(?:band|rede bandeirantes|bandeirantes)(?: nacional| sp| sao paulo)?"))return "band";
         Matcher espn=Pattern.compile("^(?:espn)\\s*(\\d{1,2})?(?:\\s*(?:brasil|brazil|br))?$").matcher(label);
-        if(espn.matches())return "espn "+(espn.group(1)==null?"1":espn.group(1));
+        if(espn.matches()&&!foreign)return "espn "+(espn.group(1)==null?"1":espn.group(1));
         Matcher xs=Pattern.compile("^(?:x\\s*sports?|xports|xsports)(?:\\s*(\\d{1,2}))?(?: brasil| br)?$").matcher(label);
         if(xs.matches())return "xsports"+(xs.group(1)==null||xs.group(1).equals("1")?"":" "+xs.group(1));
-        if(label.startsWith("premiere")&&!label.contains("filme")){
+        if(label.matches("premiere(?: clubes| fc)?(?: [0-9]{1,2})?")){
             Matcher p=Pattern.compile("premiere\\s*(?:clubes|fc)?\\s*(\\d{1,2})?").matcher(label);if(p.find())return "premiere "+(p.group(1)==null?"1":p.group(1));
         }
         if(label.matches("combate(?: hd| fhd| 1)?"))return "combate";
@@ -51,7 +52,7 @@ final class Unified {
     static int number(String s,int fallback){try{Matcher m=Pattern.compile("\\d+").matcher(s);return m.find()?Integer.parseInt(m.group()):fallback;}catch(Exception e){return fallback;}}
     static String liveKey(M3u.Channel c){
         String p=preferred(c);if(!p.isEmpty())return "live:"+p;
-        String n=norm(clean(c.name));return "live:"+(n.isEmpty()?norm(c.id):n);
+        String n=norm(clean(c.name));String region=norm(c.group+" "+c.id);if((n.startsWith("sport tv")||n.startsWith("sportv")||n.startsWith("espn"))&&(region.matches(".*\\b(?:portugal|eua|usa|mexico|argentina|espanha|spain|deportes)\\b.*")||c.id.toLowerCase(Locale.ROOT).matches(".*[.](?:pt|us|mx|ar|es)$")))return "live:international:"+n+":"+norm(c.id);return "live:"+(n.isEmpty()?norm(c.id):n);
     }
     static String liveName(M3u.Channel c){String p=preferred(c);switch(p){case "globo sp":return "Globo SP";case "globo rj":return "Globo RJ";case "globo mg":return "Globo MG";case "sbt":return "SBT";case "band":return "Band";case "record":return "Record";case "globo nacional":return "Globo";case "xsports":return "X Sports";case "combate":return "Combate";default:if(p.startsWith("sportv "))return "SporTV "+p.substring(7);if(p.startsWith("premiere "))return "Premiere "+p.substring(9);if(p.startsWith("espn "))return p.equals("espn 1")?"ESPN":"ESPN "+p.substring(5);if(p.startsWith("xsports "))return "X Sports "+p.substring(8);return clean(c.name);}}
     static int kind(M3u.Channel c,int hint){
