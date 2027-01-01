@@ -1,10 +1,11 @@
-# Ao Vivo — Navegador Voz 2.4.1
+# Ao Vivo — Navegador Voz 2.4.2
 
-Canal experimental reconstruído com autorização de distribuição confirmada pelo usuário. Pacote e certificado diferentes do beta original; instala separadamente e atualiza apenas a reconstrução assinada com a mesma chave.
+## Central independente
+Abra o aplicativo e pressione MENU no controle remoto → Central de atualizações. Verifica a versão no GitHub diretamente; valida pacote, certificado, tamanho, SHA-256 e versão crescente antes de solicitar autorização do instalador Android. Não depende do A Cabo. A consulta automática é feita na tela inicial, no máximo uma vez por dia; nenhuma instalação é realizada sem confirmação do sistema. Caso necessário, permita instalar apps desconhecidos e volte à Central. Use Abrir no instalador após atualizar; a reabertura automática depende do Fire OS.
 
-- [APK](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/apk/Ao-Vivo-2.4.1.apk)
-- [Código-fonte ZIP](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/source/Ao-Vivo-2.4.1-fonte.zip)
+- [APK 2.4.2](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/apk/Ao-Vivo-2.4.2.apk)
+- [Fonte ZIP 2.4.2](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/source/Ao-Vivo-2.4.2-fonte.zip)
 - [Manifesto de atualização](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/tv-update.json)
 - [Beta original 2.3](https://github.com/tthurgabrielll-sketch/firestick-apps/tree/navegador-voz-beta)
 
-Atalhos editáveis, Fute Plus, Stream Verde, BRFlix LAT e BRFlix Online, proteção revisada, aceleração de hardware, diagnóstico da resolução e buffering, tela cheia e navegação por D-pad. Testes offline Chromium em 1080p e 4K passaram; Fire TV físico e sites reais ainda exigem validação. Nenhuma chave privada publicada.
+Atualiza 2.4.1 e demais reconstruções assinadas com a mesma chave, sem desinstalação. O beta original permanece separado. Mantém os atalhos, bloqueio, aceleração de hardware e diagnóstico de vídeo da 2.4.1. Testes offline de política de atualização, navegação e vídeo 1080p/4K passaram; instalação e reprodução em Fire TV físico ainda não verificadas. Nenhuma chave privada publicada.
