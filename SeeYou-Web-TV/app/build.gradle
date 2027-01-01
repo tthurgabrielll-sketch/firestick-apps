@@ -20,7 +20,7 @@ dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
 // These dependencies are only used on the build host.
 android.testOptions.unitTests.includeAndroidResources = true
 android.testOptions.unitTests.all {
-    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
     testLogging { events 'passed', 'failed'; exceptionFormat 'full' }
 }
 dependencies {
