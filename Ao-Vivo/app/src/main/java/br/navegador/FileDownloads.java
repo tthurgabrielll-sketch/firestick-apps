@@ -278,22 +278,14 @@ final class FileDownloads implements DownloadListener {
                 }
                 String digest=CentralUpdater.hex(sha.digest()),hash=prefs.getString("sha"+r.id,null);
                 if(hash!=null&&!hash.equals(digest))throw new IOException();
-                StringBuilder info=new StringBuilder(hash==null?"SHA-256 sem referência externa
-":"SHA-256 confirmado
-").append(digest);
+                StringBuilder info=new StringBuilder(hash==null?"SHA-256 sem referência externa\n":"SHA-256 confirmado\n").append(digest);
                 if(install){
                     int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
                     PackageInfo pkg=owner.getPackageManager().getPackageArchiveInfo(out.getPath(),flags);
                     if(pkg==null||CentralUpdater.cert(pkg).isEmpty())throw new IOException();
                     if(owner.getPackageName().equals(pkg.packageName)){out.delete();report("Use a Central para atualizar o Ao Vivo.");return;}
-                    info.append("
-
-").append(pkg.packageName).append("
-Certificado SHA-256
-").append(CentralUpdater.cert(pkg))
-                        .append("
-
-Instale apenas se reconhecer a origem. Uma assinatura não comprova que o arquivo seja seguro.");
+                    info.append("\n\n").append(pkg.packageName).append("\nCertificado SHA-256\n").append(CentralUpdater.cert(pkg))
+                        .append("\n\nInstale apenas se reconhecer a origem. Uma assinatura não comprova que o arquivo seja seguro.");
                 }
                 owner.runOnUiThread(()->{
                     if(!owner.alive())return;
@@ -360,3 +352,4 @@ Instale apenas se reconhecer a origem. Uma assinatura não comprova que o arquiv
         io.shutdownNow();
     }
 }
+

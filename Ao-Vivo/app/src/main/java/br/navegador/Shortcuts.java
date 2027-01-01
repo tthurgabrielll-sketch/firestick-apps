@@ -54,7 +54,7 @@ final class Shortcuts {
             else items.add(new Item(site[0],site[1],i));
         }
     }
-    private void save(int focus){
+    void save(int focus){
         if(a.privateMode)return;
         JSONArray data=new JSONArray();
         for(Item item:items)data.put(item.export());
