@@ -40,7 +40,7 @@ with sync_playwright() as p:
     page.route('**/*',serve)
     for domain in ['example.org','www.youtube.com','accounts.google.com','checkout.stripe.com']:
         page.goto('https://'+domain+'/')
-        page.evaluate('window.original=JSON.parse;window.responseJSON=Response.prototype.json')
+        page.evaluate('window.original=JSON.parse;window.responseJSON=Response.prototype.json;void 0')
         page.evaluate(script);page.evaluate(script)
         assert page.evaluate('JSON.parse===window.original && Response.prototype.json===window.responseJSON')
         if domain in ['accounts.google.com','checkout.stripe.com']:
