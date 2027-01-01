@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
     boolean resync;
     boolean autoPending,automaticTuning,frameReady;int autoAttempts;
     final Runnable scanTask=new Runnable(){public void run(){if(!destroyed&&!background){if(unifiedLive&&home.getVisibility()==View.VISIBLE&&!full)availability.scan(unifiedChannels);healthChanged();ui.postDelayed(this,18000);}}};
-    final Runnable healthRender=()->{if(!destroyed&&home.getVisibility()==View.VISIBLE&&!full&&section.equals("channels")){renderChannels();updateCount();}if(lounge!=null)lounge.changed();};
+    final Runnable healthRender=()->{if(!destroyed&&home.getVisibility()==View.VISIBLE&&!full&&section.equals("channels")){renderChannels();updateCount();}if(this.lounge!=null)this.lounge.changed();};
     void healthChanged(){ui.removeCallbacks(healthRender);ui.postDelayed(healthRender,500);}
     void updateCount(){status.setText(visible.isEmpty()?"Nenhum canal disponível":visible.size()+" canais");}
 
