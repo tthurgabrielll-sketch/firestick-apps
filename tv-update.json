@@ -1,10 +1,10 @@
 {
-  "code": 246,
-  "versionName": "2.4.6",
+  "code": 247,
+  "versionName": "2.4.7",
   "package": "br.navegador.voz.recuperado",
-  "sha256": "ab298474894daef3ca39fe6b74c0ba94d3ba8b0893bc81044c86a3672e0a71d5",
+  "sha256": "d8665a7a2e9a1903ec8aadeed0df3be8b7723e6972a03cefa0cd787b43cc0825",
   "certificateSha256": "7fa4d92e0ae6ea5d05cb4e92107d582bf6c81311d6df18c25146fad2fc8a0626",
   "size": 2384583,
-  "apk": "apk/Ao-Vivo-2.4.6.apk",
+  "apk": "apk/Ao-Vivo-2.4.7.apk",
   "channel": "recuperado"
 }

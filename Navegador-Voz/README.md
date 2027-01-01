@@ -1,4 +1,4 @@
-# Ao Vivo — Navegador Voz 2.4.6 (reconstrução experimental)
+# Ao Vivo — Navegador Voz 2.4.7 (reconstrução experimental)
 
 Projeto Android para TV, a partir do APK Navegador Voz 2.3 fornecido pelo usuário. O código-fonte foi recuperado e ajustado; não é o projeto original exato. Distribuição autorizada pelo usuário.
 
@@ -53,7 +53,7 @@ JDK 17, Android SDK 35, Gradle 8.9:
 gradle --no-daemon :app:assembleDebug
 ```
 A versão entregue foi compilada manualmente com javac, D8 e apktool, reaproveitando DEX de dependências e recursos do APK original. A compilação completa por Gradle não foi concluída no ambiente; o código Java recompilou com sucesso. A assinatura de teste é separada da original.
-Pacote: br.navegador.voz.recuperado, versionCode 246, minSdk 24, targetSdk 34.
+Pacote: br.navegador.voz.recuperado, versionCode 247, minSdk 24, targetSdk 34.
 Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1, 2.4.2 2.4.3 ou 2.4.4 assinada com a mesma chave; não substitui automaticamente o beta original.
 
 ## Validação e limites
@@ -69,5 +69,6 @@ Teste de reprodução: `CHROME_PATH=/caminho/chrome-headless-shell python tests/
 
 Teste específico: `CHROME_PATH=/caminho/chrome-headless-shell python tests/test_site_ui.py`.
 
-## 2.4.6
+## 2.4.7
 Ícone, nome e banner explícitos na atividade principal e entradas separadas de TV e celular. Zoom de página em 75% nos sites, ajustável no MENU. A página inicial permanece no tamanho original. Em tela cheia padrão o zoom é restaurado. Avisos BRFlix processados no próximo quadro e imagens avaliadas durante tempo ocioso. Verificação do APK final com python tests/test_launcher.py /caminho/aapt2 /caminho/app.apk. Sem teste físico em Fire TV.
+SeeYou ocupa a posição do YouTube na tela inicial. A migração é aplicada uma única vez. O aplicativo YouTube separado permanece intacto.
