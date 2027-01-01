@@ -10,7 +10,7 @@
   }
   document.addEventListener('fullscreenchange',apply);
   document.addEventListener('webkitfullscreenchange',apply);
-  window.__aoScale=value=>{scale=value;apply()};
+  window.__aoScale=value=>{if(scale===value)return;scale=value;apply()};
  }
  window.__aoScale(percent);
 })

@@ -1,11 +1,11 @@
 {
-  "code": 248,
-  "versionName": "2.4.8",
+  "code": 249,
+  "versionName": "2.4.9",
   "package": "br.navegador.voz.recuperado",
-  "sha256": "83361cd40c31a05d43cc485402fba4d1e8093514c5ffb56e6148a3a816e4296a",
+  "sha256": "b5529c493d9edb305268adec30715879788960f186dd846d535a88ffd84f4567",
   "certificateSha256": "7fa4d92e0ae6ea5d05cb4e92107d582bf6c81311d6df18c25146fad2fc8a0626",
   "size": 2565437,
-  "asset": "central-ao-vivo-248/Ao-Vivo-248.apk",
+  "asset": "central-ao-vivo-249/Ao-Vivo-249.apk",
   "filterCount": 154233,
   "filterSha256": "a7ff368e4dd00c606d4c03bac68d8a5b48c29c61f615d6f0ebbe7b7b5d2a6c1e"
 }

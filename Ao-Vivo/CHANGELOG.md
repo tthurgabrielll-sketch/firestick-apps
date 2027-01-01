@@ -1,1 +1,1 @@
-Ao Vivo 2.4.8 — ícones PNG por densidade, recurso próprio para TV e nova detecção do aviso Poxa Vida no Stream Verde. Testes locais, sem validação em Fire TV físico. Código correspondente no ZIP em source/.
+Ao Vivo 2.4.9 — otimização de filtros, cache e rolagem. Validação local sem medições em Fire TV físico. Código correspondente no ZIP em source/.
