@@ -268,7 +268,7 @@ public class MainActivity extends Activity {
     final class BrowserClient extends WebViewClient {
         @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r) {
             Uri u=r.getUrl();
-            if(!isWeb(u))return null;
+            if(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme()))return null;
             String rule=reason(u,r.isForMainFrame());
             if(rule.isEmpty())return null;
             record(u,rule,false);
@@ -296,7 +296,9 @@ public class MainActivity extends Activity {
             boolean https="https".equalsIgnoreCase(u.getScheme());
             boolean gesture=r.hasGesture()&&!r.isRedirect();
             if(gesture)lastGesture=SystemClock.elapsedRealtime();
-            if(home()||site(h).equals(site(Uri.parse(String.valueOf(from)).getHost())))return false;
+            if(home())return false;
+            Uri origin=Uri.parse(String.valueOf(from));
+            if(site(h).equals(site(origin.getHost()))&&(!"https".equals(origin.getScheme())||https))return false;
             if(Rules.unwanted(h,path)&&!(gesture&&recentGesture())){hold(u,"destino comercial");return true;}
             if(https&&(Rules.AUTH.contains(h)||Rules.CAPTCHA.matcher(h).find()||
                   (accountPage(Uri.parse(String.valueOf(from)))&&r.isRedirect())||
@@ -537,7 +539,7 @@ public class MainActivity extends Activity {
                 MainActivity.this.command("if(Number.isFinite(v.duration))v.currentTime=Math.min(v.duration,v.currentTime+10)");
             }
         }, this.voiceHandler);
-        if(!home())this.probe.run();
+        if(!home()&&web.getUrl()!=null)this.probe.run();
     }
 
     private void releaseVoice() {

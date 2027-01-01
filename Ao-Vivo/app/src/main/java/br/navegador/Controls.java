@@ -318,9 +318,9 @@ final class Controls {
         this.a.web.clearCache(true);
         this.a.clearAfterLoad=true;
         WebStorage.getInstance().deleteAllData();
-        CookieManager.getInstance().removeAllCookies(new ValueCallback<Object>() {
+        CookieManager.getInstance().removeAllCookies(new ValueCallback<Boolean>() {
             @Override
-            public final void onReceiveValue(Object obj) {
+            public final void onReceiveValue(Boolean obj) {
                 Controls.this.cookiesDone((Boolean) obj);
             }
         });
@@ -355,9 +355,9 @@ final class Controls {
         if (this.a.home()) {
             return;
         }
-        this.a.web.evaluateJavascript("(()=>{let e=document.querySelector('article,main,[role=main]')||document.body;return e?e.innerText.slice(0,45000):''})()", new ValueCallback<Object>() {
+        this.a.web.evaluateJavascript("(()=>{let e=document.querySelector('article,main,[role=main]')||document.body;return e?e.innerText.slice(0,45000):''})()", new ValueCallback<String>() {
             @Override
-            public final void onReceiveValue(Object obj) {
+            public final void onReceiveValue(String obj) {
                 Controls.this.showReader((String) obj);
             }
         });

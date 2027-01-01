@@ -34,7 +34,7 @@ final class Diagnostics {
             .append("\nFalhas de download   ").append(downloads.get())
             .append("\n\nHeap Java em uso   ").append(Formatter.formatFileSize(a,rt.totalMemory()-rt.freeMemory()))
             .append("\nArmazenamento   ").append(Espaco.info)
-            .append("\n\nBase   ").append(rules.index==null?0:rules.index.count).append(" + ").append(rules.permanent.size()).append(" fixas")
+            .append("\n\nBase   ").append(rules.index==null?0:rules.index.count).append(" • ").append(Lists.indexStatus).append(" • ").append(rules.permanent.size()).append(" fixas")
             .append("\n").append(Lists.state).append("\nCentral   ").append(a.updates.state)
             .append("\n\nBloqueios recentes nesta sessão\n");
         if(recent.isEmpty())report.append("Nenhum registro.");

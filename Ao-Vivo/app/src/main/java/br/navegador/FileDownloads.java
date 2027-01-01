@@ -40,6 +40,7 @@ final class FileDownloads implements DownloadListener {
     private String filename,expected;
     private DownloadManager.Request pending;
     private AlertDialog dialog,browser;
+    private android.app.ProgressDialog scopedProgress;
     private ArrayAdapter<String> adapter;
     private volatile boolean stopped;
     private final Runnable refresh=this::scan;
@@ -81,7 +82,8 @@ final class FileDownloads implements DownloadListener {
         boolean tls="https".equalsIgnoreCase(u.getScheme());
         if(Rules.suspiciousFile(name)||apk&&!tls){owner.toast("APK sem HTTPS ou nome suspeito. Download recusado.");return;}
         String dest=name,type=clean;
-        boolean same=tls && u.getEncodedAuthority().equalsIgnoreCase(Uri.parse(String.valueOf(owner.web.getUrl())).getEncodedAuthority());
+        Uri source=Uri.parse(String.valueOf(owner.web.getUrl()));
+        boolean same=tls&&"https".equalsIgnoreCase(source.getScheme())&&u.getEncodedAuthority().equalsIgnoreCase(source.getEncodedAuthority());
         String cookie=same?CookieManager.getInstance().getCookie(url):null;
         boolean auth=cookie!=null&&!cookie.isEmpty()&&!cookie.contains("\r")&&!cookie.contains("\n");
         boolean secret=Rules.sensitive(Uri.decode(url));
@@ -169,7 +171,7 @@ final class FileDownloads implements DownloadListener {
     }
     private String label(Row r){
         String progress=human(r.done)+(r.total>0?" / "+human(r.total)+" • "+(int)(100.0*r.done/r.total)+"%":"");
-        return r.name+"   •   "+(r.status==STATUS_SUCCESS?"Concluído • "+human(r.done):
+        return r.name+"   •   "+(r.status==STATUS_SUCCESSFUL?"Concluído • "+human(r.done):
             r.status==STATUS_FAILED?failure(r.error):r.status==STATUS_PAUSED?"Aguardando retomada • "+progress:
             r.status==STATUS_PENDING?"Na fila":progress+" • "+human(r.speed)+"/s");
     }
@@ -203,7 +205,7 @@ final class FileDownloads implements DownloadListener {
                         r.error=c.getInt(c.getColumnIndexOrThrow(COLUMN_REASON));
                         r.done=c.getLong(c.getColumnIndexOrThrow(COLUMN_BYTES_DOWNLOADED_SO_FAR));
                         r.total=c.getLong(c.getColumnIndexOrThrow(COLUMN_TOTAL_SIZE_BYTES));
-                        if(r.status==STATUS_SUCCESS||r.status==STATUS_FAILED){
+                        if(r.status==STATUS_SUCCESSFUL||r.status==STATUS_FAILED){
                             samples.remove(id);
                             if(prefs.getBoolean("ativo"+id,false)){
                                 prefs.edit().remove("ativo"+id).apply();
@@ -212,7 +214,7 @@ final class FileDownloads implements DownloadListener {
                             if(r.status==STATUS_FAILED&&System.currentTimeMillis()-prefs.getLong(key,0)>604800000L){
                                 manager.remove(id);forget(id);continue;
                             }
-                            if(r.status==STATUS_SUCCESS)r.uri=manager.getUriForDownloadedFile(id);
+                            if(r.status==STATUS_SUCCESSFUL)r.uri=manager.getUriForDownloadedFile(id);
                         }else{
                             running=true;long now=SystemClock.elapsedRealtime();
                             long[] last=samples.put(id,new long[]{r.done,now});
@@ -224,10 +226,13 @@ final class FileDownloads implements DownloadListener {
             }catch(RuntimeException e){report("O sistema não informou os downloads.");}
             File[] files=new File(owner.getFilesDir(),"baixados").listFiles();
             if(files!=null)for(File f:files){
-                if(f.getName().endsWith(".part"))continue;
+                if(f.getName().endsWith(".part")){
+                    if(System.currentTimeMillis()-f.lastModified()>86400000L)f.delete();
+                    continue;
+                }
                 if(!f.getName().matches("[0-9]{13}-.+"))continue;
                 Row r=new Row();r.id=-Long.parseLong(f.getName().substring(0,13));r.local=f;
-                r.name=f.getName().substring(14);r.status=STATUS_SUCCESS;r.done=f.length();r.type=prefs.getString("type"+r.id,"");
+                r.name=f.getName().substring(14);r.status=STATUS_SUCCESSFUL;r.done=f.length();r.type=prefs.getString("type"+r.id,"");
                 r.uri=FileProvider.getUriForFile(owner,owner.getPackageName()+".arquivos",f);rows.add(r);
             }
             final boolean active=running;
@@ -245,7 +250,7 @@ final class FileDownloads implements DownloadListener {
     }
     private void forget(long id){prefs.edit().remove(String.valueOf(id)).remove("ativo"+id).remove("sha"+id).remove("type"+id).apply();}
     private void options(Row r){
-        boolean success=r.status==STATUS_SUCCESS,failed=r.status==STATUS_FAILED;
+        boolean success=r.status==STATUS_SUCCESSFUL,failed=r.status==STATUS_FAILED;
         boolean apk=APK.equals(r.type)||r.name.toLowerCase(Locale.ROOT).endsWith(".apk");
         String[] items=success?(apk?new String[]{"Verificar APK","Conferir SHA-256","Excluir arquivo"}:new String[]{"Conferir SHA-256","Excluir arquivo"}):
             failed?new String[]{"Tentar novamente","Remover falha"}:new String[]{"Cancelar download"};
@@ -301,7 +306,7 @@ final class FileDownloads implements DownloadListener {
     /** Não entregar cookies ao DownloadManager. Um só salto HTTPS, sem cookies em redirecionamentos. */
     private void scoped(Uri u,String name,String type,String agent,String cookie,String hash){
         android.app.ProgressDialog pg=new android.app.ProgressDialog(owner);
-        pg.setTitle("Download reservado");pg.setMessage("Conectando…");
+        scopedProgress=pg;pg.setTitle("Download reservado");pg.setMessage("Conectando…");
         java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
         pg.setOnCancelListener(x->cancel.set(true));pg.show();
         io.execute(()->{
@@ -349,6 +354,7 @@ final class FileDownloads implements DownloadListener {
         stopped=true;handler.removeCallbacksAndMessages(null);
         if(dialog!=null)dialog.dismiss();
         if(browser!=null)browser.dismiss();
+        if(scopedProgress!=null)scopedProgress.dismiss();
         io.shutdownNow();
     }
 }

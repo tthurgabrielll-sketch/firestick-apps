@@ -42,7 +42,8 @@ final class CentralUpdater {
                 long size=j.getLong("size");
                 if(!UpdatePolicy.manifest(code,hash,asset,name,size,j.getString("package"),j.getString("certificateSha256")))
                     throw new IOException("Manifesto inválido");
-                state=name+" ("+code+") disponível";
+                Lists.updateOriginal(a,j.optString("filterSha256",""),j.optInt("filterCount",0));
+                state=name+" ("+code+") publicada";
                 a.controls.prefs.edit().putLong("centralLast",now).putString("centralStatus",state).apply();
                 a.runOnUiThread(()->{
                     busy=false;
