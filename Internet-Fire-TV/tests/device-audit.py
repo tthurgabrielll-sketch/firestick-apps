@@ -88,6 +88,22 @@ try:
     xml=(OUT/"youtube.xml").read_text(errors="ignore") if (OUT/"youtube.xml").exists() else ""
     report["youtube_page_inspection"]="accessibility text saved; verify screenshot, no media played" if xml else "no accessibility dump; screenshot only"
     report["youtube_webview_text_present"]=any(x in xml.lower() for x in ["youtube","shorts","pesquisar","search"])
+    # The first public YouTube upload is a short spoken clip, not a music video.
+    # Observe the player UI only; do not infer playback from HTTP success.
+    open_url("https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    time.sleep(20)
+    snap("youtube-watch-before")
+    adb("shell","input","keyevent","23",check=False)
+    time.sleep(3)
+    snap("youtube-watch-after-click")
+    time.sleep(7)
+    snap("youtube-watch-after-wait")
+    import re
+    for label in ["youtube-watch-before","youtube-watch-after-click","youtube-watch-after-wait"]:
+        file=OUT/(label+".xml")
+        xml=file.read_text(errors="ignore") if file.exists() else ""
+        report[label]={"player_pause_control":bool(re.search(r'(?i)(?:text|content-desc)="[^"]*(?:pause|pausar)[^"]*"',xml)), "time_labels":re.findall(r'\b\d{1,2}:\d{2}\b',xml), "title_visible":"me at the zoo" in xml.lower(), "explicit_error":bool(re.search(r'(?i)(video unavailable|an error occurred|vídeo indisponível|ocorreu um erro)',xml))}
+    (OUT/"media-metrics.txt").write_text(adb("shell","dumpsys","media.metrics",check=False).stdout)
 finally:
     with lock:report["events"]=list(events)
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2))
