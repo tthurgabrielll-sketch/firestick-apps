@@ -1,4 +1,4 @@
-# Ao Vivo — Navegador Voz 2.4.9 (reconstrução experimental)
+# Ao Vivo — Navegador Voz 2.5.0 (reconstrução experimental)
 
 Projeto Android para TV, a partir do APK Navegador Voz 2.3 fornecido pelo usuário. O código-fonte foi recuperado e ajustado; não é o projeto original exato. Distribuição autorizada pelo usuário.
 
@@ -53,7 +53,7 @@ JDK 17, Android SDK 35, Gradle 8.9:
 gradle --no-daemon :app:assembleDebug
 ```
 A versão entregue foi compilada manualmente com javac, D8 e apktool, reaproveitando DEX de dependências e recursos do APK original. A compilação completa por Gradle não foi concluída no ambiente; o código Java recompilou com sucesso. A assinatura de teste é separada da original.
-Pacote: br.navegador.voz.recuperado, versionCode 249, minSdk 24, targetSdk 34.
+Pacote: br.navegador.voz.recuperado, versionCode 250, minSdk 24, targetSdk 34.
 Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1, 2.4.2 2.4.3 ou 2.4.4 assinada com a mesma chave; não substitui automaticamente o beta original.
 
 ## Validação e limites
@@ -78,3 +78,6 @@ SeeYou ocupa a posição do YouTube na tela inicial. A migração é aplicada um
 
 ## 2.4.9
 A limpeza automática do cache ocorre na tela inicial com pelo menos 70 MB de cache. Mantém a limpeza manual. Normalização de endereços com caminho rápido para ASCII e cache de classificação por domínio. Limita consultas do filtro visual, evita sondagens de mídia durante carga e reduz buscas repetidas no Stream Verde. Mantém zoom padrão de 75%. Testes locais de interface, mídia sintética e processamento, sem medições no Fire Stick ou servidores reais.
+
+## 2.5.0
+No Pobre Flix, o zoom mínimo de 100% evita que o catálogo fique encolhido à esquerda. Os demais sites mantêm a preferência salva. Teste local com página simulada em 1280×720 e 1920×1080. Ainda sem validação no Fire TV físico.
