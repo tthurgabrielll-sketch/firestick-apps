@@ -77,7 +77,7 @@ public final class M3u {
                 url=u.toString();
             }catch(Exception e){continue;}
             String label=info&&!name.isEmpty()?name:url;
-            String key=id.isEmpty()?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT);
+            String key=base!=null&&(base.endsWith("series.m3u")||base.endsWith("series-hd.m3u")||base.endsWith("dorama.m3u"))?label+"|"+group:id.isEmpty()?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT);
             Channel ch=channels.get(key);
             if(ch==null){ch=new Channel(id,label,group.isEmpty()?"Outros":group,logo);channels.put(key,ch);}
             boolean duplicate=false;for(Stream s:ch.streams)if(s.url.equals(url)&&s.headers.equals(headers)){duplicate=true;break;}

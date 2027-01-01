@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();catalog=new Catalog(this);settings=getSharedPreferences("preferences",0);
         favorites=new HashSet<>(settings.getStringSet("favorites",new HashSet<>()));
-        hub=new Hub(this);selectedPath=catalog.lastPath();build();try{paths=catalog.localPaths();}catch(Exception ignored){} try{RefreshJob.schedule(this);}catch(RuntimeException ex){android.util.Log.w("ACabo","Agendamento indisponível",ex);}load(selectedPath,false);fetchPaths(false);
+        hub=new Hub(this);selectedPath=catalog.lastPath();build();try{paths=catalog.localPaths();}catch(Exception ignored){} try{RefreshJob.schedule(this);}catch(RuntimeException ex){android.util.Log.w("ACabo","Agendamento indisponível",ex);}load(selectedPath,false);fetchPaths(false);lounge=new Lounge(this);if(getIntent().getBooleanExtra("live",false))lounge.live();
     }
     void immersive(){getWindow().getDecorView().setSystemUiVisibility(5894);}
     int dp(int d){return (int)(d*getResources().getDisplayMetrics().density+0.5f);}
@@ -151,11 +151,13 @@ public final class MainActivity extends Activity {
     void problem(String path,String label,String reason){
         settings.edit().putString("problem",android.text.format.DateFormat.format("dd/MM HH:mm",System.currentTimeMillis())+"  ·  "+path+"\n"+label.replaceAll("(?i)(https?|rtsp)://[^ ]+","[fonte]")+"  ·  "+reason).apply();
     }
+    Lounge lounge;
     void build(){
         root=new FrameLayout(this);root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TR_BL,new int[]{0xff103445,BG,0xff080d18}));setContentView(root);
         home=linear(LinearLayout.VERTICAL);home.setPadding(dp(24),dp(16),dp(24),dp(12));root.addView(home,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout top=linear(LinearLayout.HORIZONTAL);top.setGravity(Gravity.CENTER_VERTICAL);home.addView(top,new LinearLayout.LayoutParams(-1,dp(56)));
         TextView brand=text("A CABO",26,ACCENT);brand.setTypeface(null,Typeface.BOLD);top.addView(brand,new LinearLayout.LayoutParams(0,-1,1));
+        addTop(top,button("Início",()->lounge.show()));
         addTop(top,button("Ao vivo",()->{section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();}));
         addTop(top,button("Listas",()->{section="lists";family="Todas";search.setText("");renderFamilies();renderPaths();fetchPaths(false);}));
         addTop(top,button("Favoritos",()->{section="channels";favoriteMode=true;group="Todos";search.setText("");renderGroups();renderChannels();}));
@@ -177,14 +179,15 @@ public final class MainActivity extends Activity {
     }
     void fetchPaths(boolean force){directory.submit(()->{try{List<String> p=catalog.paths(force);ui.post(()->{if(destroyed)return;paths=p;if(section.equals("lists")){renderFamilies();renderPaths();}});}catch(Exception e){ui.post(()->{if(!destroyed)status.setText("Não foi possível atualizar o índice de listas.");});}});}
     void choosePath(String path){
+        if(Catalog.kind(path)>0){lounge.show();lounge.go(Catalog.kind(path));return;}
         section="channels";favoriteMode=false;group="Todos";search.setText("");load(path,false);
     }
     void load(String path,boolean force){
         if(Vip.PATH.equals(path)){new Vip(this).menu();return;}
         final int g=++generation;selectedPath=path;catalog.lastPath(path);group="Todos";status.setText("Carregando "+nameOf(path)+"…");if(!path.equals(settings.getString("loadedPath",""))){all=new ArrayList<>();renderGroups();renderChannels();}
-        io.submit(()->{if(g!=generation)return;try{Catalog.Result r=catalog.load(path,force);hub.apply(path,r.channels);ui.post(()->{if(destroyed||g!=generation)return;all=r.channels;settings.edit().putString("loadedPath",path).apply();if(section.equals("channels")){renderGroups();renderChannels();if(!search.hasFocus()&&!full){rows.requestFocus();String last=settings.getString("last:"+path,"");for(int i=0;i<visible.size();i++)if(channelKey(visible.get(i)).equals(last)){rows.setSelection(i);break;}}}status.setText(all.isEmpty()?"Lista vazia • escolha outra em Listas":all.size()+" canais   ·   "+(r.stale?"Usando cópia salva":"OK abre a prévia   ·   OK novamente para tela cheia"));});}catch(Exception e){ui.post(()->{if(destroyed||g!=generation)return;problem(path,"Lista",e.getClass().getSimpleName());status.setText("Lista indisponível • Central → Atualizar agora");});}});
+        io.submit(()->{if(g!=generation)return;try{Catalog.Result r=catalog.load(path,force);hub.apply(path,r.channels);ui.post(()->{if(destroyed||g!=generation)return;all=r.channels;settings.edit().putString("loadedPath",path).apply();if(section.equals("channels")){renderGroups();renderChannels();if(!search.hasFocus()&&!full&&!lounge.visible()){rows.requestFocus();String last=settings.getString("last:"+path,"");for(int i=0;i<visible.size();i++)if(channelKey(visible.get(i)).equals(last)){rows.setSelection(i);break;}}}status.setText(all.isEmpty()?"Lista vazia • escolha outra em Listas":all.size()+" canais   ·   "+(r.stale?"Usando cópia salva":"OK abre a prévia   ·   OK novamente para tela cheia"));});}catch(Exception e){ui.post(()->{if(destroyed||g!=generation)return;problem(path,"Lista",e.getClass().getSimpleName());status.setText("Lista indisponível • Central → Atualizar agora");});}});
     }
-    String nameOf(String path){
+    String nameOf(String path){for(int i=0;i<Catalog.PICKS.length;i++)if(Catalog.PICKS[i].equals(path))return Catalog.TITLES[i];
         if(path.equals("VIP/0.m3u"))return "VIP · Plataforma";
         if(path.equals("VIP/1.m3u"))return "VIP · Guovin";
         if(path.equals("VIP/2.m3u"))return "VIP · Hong Kong, Macau e Taiwan";
@@ -298,8 +301,8 @@ public final class MainActivity extends Activity {
         case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: if(player==null){stream=0;retry=0;tune();}else showOverlay("Ao vivo",true);return true;
         case KeyEvent.KEYCODE_BACK: return super.dispatchKeyEvent(e);
     }}return super.dispatchKeyEvent(e);}
-    @Override public void onBackPressed(){if(full){expand(false);return;}if(playing&&section.equals("channels")&&!favoriteMode){closePlayer();detail.setText("TV AO VIVO");now.setText("A Cabo");return;}if(section.equals("lists")||favoriteMode){section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();return;}super.onBackPressed();}
-    @Override public void onStop(){super.onStop();background=true;if(playing)releasePlayer();}
-    @Override public void onStart(){super.onStart();background=false;sync(false);if(playing&&player==null){stream=0;retry=0;tune();}}
-    @Override public void onDestroy(){destroyed=true;releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
+    @Override public void onBackPressed(){if(lounge!=null&&lounge.visible()){if(lounge.vod!=null){lounge.vod.close();return;}if(lounge.details!=null){lounge.go(lounge.page);return;}if(lounge.page!=0){lounge.go(0);return;}super.onBackPressed();return;}if(full){expand(false);return;}if(playing&&section.equals("channels")&&!favoriteMode){closePlayer();detail.setText("TV AO VIVO");now.setText("A Cabo");return;}if(section.equals("lists")||favoriteMode){section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();return;}lounge.show();}
+    @Override public void onStop(){super.onStop();background=true;if(lounge!=null&&lounge.vod!=null)lounge.vod.release();if(playing)releasePlayer();}
+    @Override public void onStart(){super.onStart();background=false;sync(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){stream=0;retry=0;tune();}}
+    @Override public void onDestroy(){destroyed=true;if(lounge!=null)lounge.stop();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
 }

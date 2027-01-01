@@ -10,8 +10,27 @@ import java.util.*;
 
 final class Catalog {
     static final String ROOT="https://iptv-org.github.io/iptv/";
+    static final String[] PICKS={"Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u"};
+    static final String[] TITLES={"TV Mundial","TV aberta Brasil","Brasil IPTV","Brasil público","Brasil completo","Abertos regionais","Esportes","Brasil unificado","Cinema mundial","Séries mundiais","Canais de cinema","Filmes Brasil","Doramas","Filmes HD","Séries HD","Brasil gratuito"};
+    static int kind(String path){return path.startsWith("Filmes/")||path.equals(PICKS[13])?1:path.startsWith("Series/")?2:0;}
     static final Map<String,String> EXTRA=new LinkedHashMap<>();
     static {
+        EXTRA.put(PICKS[0],"https://raw.githubusercontent.com/0uand/iptv-mundial/main/tv.m3u");
+        EXTRA.put(PICKS[1],"https://raw.githubusercontent.com/0uand/iptv-mundial/main/hubs/tv-aberta-brasil.m3u");
+        EXTRA.put(PICKS[2],"https://raw.githubusercontent.com/iptv-com/iptv/main/lists/brazil.m3u");
+        EXTRA.put(PICKS[3],"https://raw.githubusercontent.com/Tenentedoexercitodeproplayersemjogos/Listas-IPTV-Brasil/main/listas-prontas/Brasil-PT-BR-Oficial-Publico.m3u");
+        EXTRA.put(PICKS[4],"https://raw.githubusercontent.com/Tenentedoexercitodeproplayersemjogos/Listas-IPTV-Brasil/main/listas-prontas/Brasil-PT-BR-Completa.m3u");
+        EXTRA.put(PICKS[5],"https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-abertos.m3u");
+        EXTRA.put(PICKS[6],"https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-esportes.m3u");
+        EXTRA.put(PICKS[7],"https://raw.githubusercontent.com/barretospti/iptv-unified-br/main/public/playlist.m3u");
+        EXTRA.put(PICKS[8],"https://raw.githubusercontent.com/0uand/iptv-mundial/main/filmes.m3u");
+        EXTRA.put(PICKS[9],"https://raw.githubusercontent.com/0uand/iptv-mundial/main/series.m3u");
+        EXTRA.put(PICKS[10],"https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u");
+        EXTRA.put(PICKS[11],"https://raw.githubusercontent.com/iptvbrazil2030/iptv/main/filmes.m3u");
+        EXTRA.put(PICKS[12],"https://raw.githubusercontent.com/iptvbrazil2030/iptv/main/reserva/series/dorama.m3u");
+        EXTRA.put(PICKS[13],"https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u");
+        EXTRA.put(PICKS[14],"https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/series-hd.m3u");
+        EXTRA.put(PICKS[15],"https://raw.githubusercontent.com/rmf191084-byte/lista-iptv-brasil-gratuita/main/lista.m3u");
         EXTRA.put("Extras/inspiration.m3u","https://github.com/inspirationlinks/m3u/raw/live/tv.m3u");
         EXTRA.put("Extras/filmes-hd.m3u","https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u");
         EXTRA.put("Extras/filmes-series-br.m3u","https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u");
