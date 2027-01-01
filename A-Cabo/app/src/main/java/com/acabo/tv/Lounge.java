@@ -113,6 +113,12 @@ final class Lounge {
     if(force){loaded.clear();freshUntil.clear();failed=0;staleSources.clear();unavailableSources.clear();}
     for(int i:order)if(i<Catalog.PICKS.length&&(vodStarted||Catalog.kind(Catalog.PICKS[i])==0))fetch(i,force);
  }
+ void applyCentralRevision(){
+    if(stopped)return;indexer.execute(()->{for(int n:order){if(stopped)break;String path=Catalog.PICKS[n];boolean liveOnly=!vodStarted;if(liveOnly&&Catalog.kind(path)!=0)continue;try{
+       List<M3u.Channel> cached=a.catalog.cached(path,liveOnly);if(cached.isEmpty())continue;a.hub.apply(path,cached);sources.put(n,new Unified.Source(n,Catalog.kind(path),cached));
+    }catch(Exception ignored){}}
+    if(!stopped&&!sources.isEmpty())publish(buildIndex(),true);});
+ }
  void preload(){
     for(String file:new String[]{"live-v22.bin.gz","unified-v22.bin.gz","live-v23.bin.gz","unified-v23.bin.gz","live-v24.bin.gz","unified-v24.bin.gz"})new File(a.getCacheDir(),file).delete();
     List<Item> first=liveIndex.read();if(!first.isEmpty()){android.util.Log.i("ACabo","Fast index restored "+first.size());publish(first,false);Map<Integer,List<M3u.Channel>> backup=new HashMap<>();for(Item it:first)backup.computeIfAbsent(it.index,k->new ArrayList<>()).add(it.c);for(Map.Entry<Integer,List<M3u.Channel>> e:backup.entrySet())sources.put(e.getKey(),new Unified.Source(e.getKey(),0,e.getValue()));}
@@ -171,7 +177,7 @@ final class Lounge {
  void fetch(int i,boolean force){
     if(stopped||!force&&freshUntil.getOrDefault(i,0L)>System.currentTimeMillis()||!pending.add(i))return;
     jobs.execute(()->{
-      List<M3u.Channel> channels=null;boolean stale=false;try{String p=Catalog.PICKS[i];Catalog.Result result=a.catalog.load(p,force,!vodStarted&&Catalog.kind(p)==0);channels=result.channels;stale=result.stale;a.hub.apply(p,channels);}catch(Exception ignored){}
+      List<M3u.Channel> channels=null;boolean stale=false;try{String p=Catalog.PICKS[i];boolean liveOnly=!vodStarted&&Catalog.kind(p)==0;Catalog.Result result=a.fixtureMode()?new Catalog.Result(a.catalog.cached(p,liveOnly),false):a.catalog.load(p,force,liveOnly);channels=result.channels;stale=result.stale;a.hub.apply(p,channels);}catch(Exception ignored){}
       final List<M3u.Channel> got=channels;final boolean isStale=stale;if(stopped)return;
       indexer.execute(()->{
         if(got!=null)sources.put(i,new Unified.Source(i,Catalog.kind(Catalog.PICKS[i]),got));

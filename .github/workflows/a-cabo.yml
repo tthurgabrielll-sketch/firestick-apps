@@ -101,7 +101,7 @@ jobs:
           api-level: 28
           arch: x86_64
           script: |
-            sed -i "s/am start -n/am start --ez live true -n/" A-Cabo/tests/playback.sh
+            sed -i "s/am start -n/am start --ez live true --ez fixture_mode true -n/" A-Cabo/tests/playback.sh
             bash A-Cabo/tests/playback.sh
             # catalog-ui opens the normal launcher with a seeded, entirely synthetic catalogue.
             # No real broadcasts are opened in automated tests; the separate header check covers list reachability.

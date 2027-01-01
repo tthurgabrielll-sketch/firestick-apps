@@ -3,6 +3,8 @@ set -euo pipefail
 P=com.acabo.tv
 adb shell am force-stop "$P"
 adb install -r A-Cabo.apk
+adb shell am force-stop "$P"
+adb shell pm clear "$P"
 adb shell run-as "$P" mkdir -p cache/playlists shared_prefs
 adb shell run-as "$P" rm -f cache/unified-v25.bin.gz cache/live-v25.bin.gz
 media=$(mktemp -d)
@@ -50,7 +52,7 @@ hub=f'<map><long name="checked" value="{now}"/><long name="apkTime" value="{now}
 subprocess.run(["adb","shell","run-as com.acabo.tv sh -c 'cat > shared_prefs/hub.xml'"],input=hub.encode(),check=True)
 PY
 adb logcat -c
-adb shell am start -n "$P/.MainActivity"
+adb shell am start --ez fixture_mode true -n "$P/.MainActivity"
 for i in $(seq 1 30); do
   if adb logcat -d -s ACabo:I | grep -q "Video frame rendered"; then break; fi
   sleep 1
@@ -141,7 +143,7 @@ assert any(n.get("text")=="Ao vivo" for n in root.iter("node")),"still responsiv
 PY
 adb shell am force-stop "$P"
 adb logcat -c
-adb shell am start -n "$P/.MainActivity"
+adb shell am start --ez fixture_mode true -n "$P/.MainActivity"
 for i in $(seq 1 20); do
   if adb logcat -d -s ACabo:I | grep -q "Video frame rendered"; then break; fi
   sleep 1
@@ -153,7 +155,7 @@ adb logcat -b crash -d
 # One compact TV viewport and one larger viewport. Avoid assertions about physical speed.
 adb shell wm size 360x640
 adb shell am force-stop "$P"
-adb shell am start -n "$P/.MainActivity"
+adb shell am start --ez fixture_mode true -n "$P/.MainActivity"
 sleep 4
 compact_ok=0
 for i in $(seq 1 6); do

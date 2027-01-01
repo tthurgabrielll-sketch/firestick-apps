@@ -145,13 +145,15 @@ public final class MainActivity extends Activity {
     }
     void updateUnifiedLive(List<M3u.Channel> values){unifiedChannels=new ArrayList<>(values);if(unifiedLive){all=unifiedChannels;if(section.equals("channels")&&home.getVisibility()==View.VISIBLE){if(!group.equals("Todos")&&!all.stream().anyMatch(c->c.group.equals(group)))group="Todos";renderGroups();renderChannels();status.setText(visible.isEmpty()?"Carregando canais…":visible.size()+" canais disponíveis");maybeAutoTune();scheduleScan();}}}
     void showUnifiedLive(){generation++;unifiedLive=true;selectedPath="unified/live";section="channels";favoriteMode=false;group="Todos";search.setText("");all=unifiedChannels;renderGroups();renderChannels();status.setText(visible.isEmpty()?"Carregando canais…":visible.size()+" canais disponíveis");scheduleScan();}
+    boolean fixtureMode(){return (getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("fixture_mode",false);}
     void sync(boolean manual){
+        if(fixtureMode())return;
         if(syncing){if(manual)Toast.makeText(this,"Verificando…",0).show();return;}
         syncing=true;
         if(manual)status.setText("Buscando atualizações…");
         updates.execute(()->{
             boolean changed=hub.refresh(manual);
-            ui.post(()->{if(!destroyed&&(manual||changed)){if(unifiedLive&&lounge!=null){if(manual)availability.clear();lounge.refreshSources(manual||changed);}else load(selectedPath,manual);if(manual)fetchPaths(true);}});
+            ui.post(()->{if(!destroyed&&(manual||changed)){if(unifiedLive&&lounge!=null){if(manual){availability.clear();lounge.refreshSources(true);}else if(changed)lounge.applyCentralRevision();}else load(selectedPath,manual);if(manual)fetchPaths(true);}});
             boolean ready=hub.check(manual);
             ui.post(()->{syncing=false;if(destroyed)return;
                 if(resync){resync=false;sync(true);return;}
@@ -387,6 +389,6 @@ public final class MainActivity extends Activity {
     }}return super.dispatchKeyEvent(e);}
     @Override public void onBackPressed(){if(lounge!=null&&lounge.vod!=null){lounge.vod.close();return;}if(lounge!=null&&lounge.visible()){if(lounge.details!=null){lounge.go(lounge.page);return;}lounge.live();return;}if(full){expand(false);return;}if(playing&&section.equals("channels")&&!favoriteMode){closePlayer();detail.setText("TV AO VIVO");now.setText("A Cabo");return;}if(section.equals("lists")||favoriteMode){section="channels";favoriteMode=false;group="Todos";search.setText("");renderGroups();renderChannels();return;}super.onBackPressed();}
     @Override public void onStop(){super.onStop();background=true;ui.removeCallbacks(startupSync);ui.removeCallbacks(scanTask);scanScheduled=false;if(lounge!=null&&lounge.vod!=null)lounge.vod.release();if(playing)releasePlayer();}
-    @Override public void onStart(){super.onStart();background=false;ui.removeCallbacks(startupSync);ui.postDelayed(startupSync,9000);maybeAutoTune();scheduleScan();if(lounge!=null&&!getIntent().getBooleanExtra("live",false))lounge.refreshSources(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){prepareCandidates();tune();}}
+    @Override public void onStart(){super.onStart();background=false;ui.removeCallbacks(startupSync);if(!fixtureMode())ui.postDelayed(startupSync,15000);maybeAutoTune();scheduleScan();if(lounge!=null&&!getIntent().getBooleanExtra("live",false))lounge.refreshSources(false);if(lounge!=null&&lounge.vod!=null&&lounge.vod.player==null)lounge.vod.start(lounge.vod.item);if(playing&&player==null){prepareCandidates();tune();}}
     @Override public void onDestroy(){destroyed=true;ui.removeCallbacks(startupSync);ui.removeCallbacks(scanTask);if(lounge!=null)lounge.stop();if(availability!=null)availability.close();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);ui.removeCallbacks(healthRender);ui.removeCallbacks(searchRender);updates.shutdownNow();io.shutdownNow();directory.shutdownNow();super.onDestroy();}
 }
