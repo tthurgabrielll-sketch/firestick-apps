@@ -33,8 +33,8 @@ final class PointerLayer extends View {
         if(target==null||getWidth()==0)return;
         if(x<0){x=getWidth()/2f;y=getHeight()/2f;}
         long t=SystemClock.uptimeMillis();
-        MotionEvent d=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0),u=MotionEvent.obtain(t,t+30,MotionEvent.ACTION_UP,x,y,0);
+        MotionEvent d=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0),u=MotionEvent.obtain(t,t,MotionEvent.ACTION_UP,x,y,0);
         d.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);u.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-        target.dispatchTouchEvent(d);target.dispatchTouchEvent(u);d.recycle();u.recycle();
+        try{target.dispatchTouchEvent(d);target.dispatchTouchEvent(u);}finally{d.recycle();u.recycle();}
     }
 }

@@ -32,7 +32,7 @@ final class CacheManager {
         if(java.nio.file.Files.isSymbolicLink(f.toPath())){f.delete();return;}
         File[] a=f.listFiles();if(a!=null)for(File child:a)cleanOwn(child);f.delete();
     }
-    void check(WebView view,boolean forced,Callback callback){
+    void check(WebView view,boolean forced,java.util.function.BooleanSupplier canClear,Callback callback){
         if(worker.isShutdown()||!busy.compareAndSet(false,true))return;
         // Quota é estimativa de armazenamento de origem, não tamanho de cache.
         try{WebStorage.getInstance().getOrigins(origins->{long total=0;for(Object o:origins.values())if(o instanceof WebStorage.Origin)total+=((WebStorage.Origin)o).getUsage();quotaUsage=total;});}catch(RuntimeException ignored){}
@@ -41,6 +41,7 @@ final class CacheManager {
             boolean clear=forced||cacheBytes>=LIMIT;
             main.post(()->{
                 if(worker.isShutdown()){busy.set(false);return;}
+                if(clear&&!forced&&!canClear.getAsBoolean()){busy.set(false);callback.measured(false);return;}
                 if(clear&&view!=null){try{view.clearCache(true);}catch(RuntimeException ignored){}}
                 // Só diretório temporário que pertence a este app, não arquivos ativos do Chromium.
                 if(clear)worker.execute(()->{cleanOwn(new File(cache,"internet-tmp"));cacheBytes=webCache(root)+size(cache);profileBytes=size(root);main.post(()->{busy.set(false);callback.measured(true);});});

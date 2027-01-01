@@ -53,9 +53,10 @@ final class FilterEngine {
         if(path.length()>4096)return false;
         for(String h=host;!h.isEmpty();){List<java.util.regex.Pattern> a=rules.get(h);if(a!=null)for(java.util.regex.Pattern p:a)if(p.matcher(path).find())return true;int i=h.indexOf('.');if(i<0)break;h=h.substring(i+1);}return false;
     }
-    boolean blocksDomain(String host){String h=host.toLowerCase(Locale.ROOT);return !contains(allow,h)&&contains(block,h);}
+    boolean blocksDomain(String host){String h=host.toLowerCase(Locale.ROOT);return !Urls.mediaHostCritical(h)&&!contains(allow,h)&&contains(block,h);}
     boolean blocks(String url,String page){
         String h=Urls.host(url);if(h.isEmpty())return false;
+        if(Urls.mediaCritical(url,page))return false;
         String p;try{java.net.URI u=new java.net.URI(url);p=(u.getRawPath()==null?"":u.getRawPath())+(u.getRawQuery()==null?"":"?"+u.getRawQuery());p=p.toLowerCase(Locale.ROOT);}catch(Exception e){return false;}
         if(contains(allow,h)||pathMatches(exceptions,h,p)||patternMatches(wildAllow,h,p))return false;
         if(contains(block,h)||pathMatches(paths,h,p)||patternMatches(wild,h,p))return true;

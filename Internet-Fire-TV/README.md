@@ -1,5 +1,5 @@
 # Internet — Fire TV Stick
-Navegador Android nativo original, versionName 1.1.0, versionCode 102, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
+Navegador Android nativo original, versionName 1.1.1, versionCode 103, Java 8 e SDK 35 (mín. API 28 — Fire OS 7/8). Uma WebView viva, seis abas suspensas, sem um motor Chromium separado. O ícone e banner azuis são opacos.
 
 ## Estrutura
 - `app/src/main/AndroidManifest.xml`: launcher TV, landscape, intents da Central e instalador.
@@ -51,3 +51,10 @@ Pesquisa diretamente no Google (ou URL digitada), cartões horizontais dos favor
 
 ## VPN DNS opcional
 O botão VPN na Home ou Configurações pede confirmação e autorização Android. VpnService limita o túnel à aplicação Internet e somente ao endereço virtual DNS IPv4 10.111.0.1; o restante do tráfego não é tunelado. Bloqueia domínios usando as regras globais locais; DNS permitido é enviado ao resolver Cloudflare 1.1.1.1 por HTTPS, com validação TLS normal, sem registro de consultas pelo app. Não altera IP público e não descriptografa sites. Pode substituir outra VPN ativa do dispositivo. Suporta consultas DNS UDP IPv4; DNS TCP, DNS privado/sobre HTTPS próprio de páginas, conexões por IP, CNAME e anúncios na mesma origem não são completamente filtrados. Quatro falhas consecutivas do resolver encerram a VPN para restaurar navegação; o escudo WebView continua. Esta função exige teste físico no Fire OS e consentimento do usuário.
+
+## Correções 1.1.1
+- Canonicalização www/m/mobile e fluxos de Google/YouTube permitidos sem autorizar domínios externos arbitrários. Recursos essenciais do player YouTube têm proteção contra falsos positivos; a CDN de vídeo pode carregar também publicidade, que não é possível separar apenas por DNS.
+- Links de janela nova clicados conscientemente abrem na mesma aba; pop-ups programáticos e janelas novas nativas continuam bloqueados. Seletores cosméticos genéricos que podiam ocultar players removidos. Não silencia nem move a posição de vídeos.
+- Fullscreen sobre WebView ainda anexada; limpeza automática de cache quando em Home, e não no meio da reprodução. Manual permanece disponível.
+- Menu Diagnóstico: erro de rede/HTTP, compatibilidade temporária por domínio (cookies de terceiros e menos CSS, mantém filtros de rede), e teste sem VPN mediante confirmação. A VPN agora vincula consultas HTTPS à rede física e tem resolver secundário.
+- Testes de política e JavaScript, compilação CI; reprodução e login no aparelho exigem validação real.

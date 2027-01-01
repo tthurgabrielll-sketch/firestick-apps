@@ -33,6 +33,10 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private Button shieldButton,menuButton;
     private TextView pageTitle;
     private View fullView;
+    private FrameLayout fullscreenLayer;
+    private androidx.webkit.ScriptHandler shieldScript;
+    private String compatHost="", lastIssue="Nenhum erro registrado";
+    private boolean pageLoading=false;
     private WebChromeClient.CustomViewCallback fullCallback;
     private BookmarkStore store;
     private SiteIcons icons;
@@ -52,7 +56,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private final Runnable maintenance=new Runnable(){public void run(){measure(false);ui.postDelayed(this,CACHE_INTERVAL);}};
     private final Runnable shieldCounter=new Runnable(){public void run(){
         if(home!=null)home.updateProtection();
-        if(web!=null&&foreground&&!atHome){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
+        if(web!=null&&foreground&&!atHome&&fullView==null&&!pageLoading){if(shield)web.evaluateJavascript("Number(window.__internetPopupCount || 0)",value->{try{popupCount=Integer.parseInt(value);}catch(Exception ignored){}});renderShield();}
         ui.postDelayed(this,1000);
     }};
     @Override public void onCreate(Bundle state){
@@ -86,7 +90,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void showHome(){
         exitFullscreen();atHome=true;pointerMode=false;
         if(web!=null){pauseMedia();web.onPause();web.pauseTimers();}
-        root.removeAllViews();home=new HomeView(this,store,icons,this);root.addView(home,new FrameLayout.LayoutParams(-1,-1));
+        root.removeAllViews();home=new HomeView(this,store,icons,this);root.addView(home,new FrameLayout.LayoutParams(-1,-1));measure(false);
     }
     private void showBrowser(){
         atHome=false;home=null;pointerMode=true;
@@ -110,25 +114,43 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setDownloadListener((url,ua,disposition,mime,length)->toast("Downloads de sites desativados. Atualizações somente pela Central."));
         web.setWebViewClient(new BrowserClient());web.setWebChromeClient(new ChromeClient());
-        if(shield&&!shieldJs.isEmpty())try{if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))WebViewCompat.addDocumentStartJavaScript(web,shieldJs,Collections.singleton("*"));}catch(RuntimeException|LinkageError ignored){}
+        configureShield();
         Tab t=tabs.get(active);boolean restored=false;
         if(t.snapshot!=null){try{restored=web.restoreState(t.snapshot)!=null;}catch(RuntimeException ignored){}}
         t.snapshot=null;
-        if(!restored&&Urls.web(t.url)){authorize(t.url);web.loadUrl(t.url);}
+        if(!restored&&Urls.web(t.url)){applySiteSettings(t.url);authorize(t.url);pageLoading=true;web.loadUrl(t.url);}
+    }
+    private String shieldSource(){
+        // Compatibilidade vale somente para a origem explicitamente aprovada; não desliga o filtro de rede.
+        return compatHost.isEmpty()?shieldJs:"window.__internetCompat=(location.hostname==="+org.json.JSONObject.quote(compatHost)+");\n"+shieldJs;
+    }
+    private void configureShield(){
+        if(shieldScript!=null){try{shieldScript.remove();}catch(RuntimeException|LinkageError ignored){}shieldScript=null;}
+        if(web!=null&&shield&&!shieldJs.isEmpty())try{if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))shieldScript=WebViewCompat.addDocumentStartJavaScript(web,shieldSource(),Collections.singleton("*"));}catch(RuntimeException|LinkageError ignored){}
+    }
+    private void applySiteSettings(String url){
+        if(web==null)return;String host=Urls.host(url);
+        if(!compatHost.isEmpty()&&!host.equals(compatHost)){compatHost="";configureShield();}
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,!compatHost.isEmpty()&&host.equals(compatHost));
     }
     private void applyAgent(){
         if(web==null)return;
-        String ua=nativeUa;
-        if("Desktop".equals(agent))ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
-        if("TV".equals(agent))ua="Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
+        String ua=nativeUa.replace("; wv","").replace(" Version/4.0","");
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("Chrome/([0-9.]+)").matcher(nativeUa);
+        if(matcher.find()){
+            String chrome=matcher.group(1);
+            // Mantém a versão real do motor, sem anunciar uma versão fixada e desatualizada.
+            if("Desktop".equals(agent))ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"+chrome+" Safari/537.36";
+            if("TV".equals(agent))ua="Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"+chrome+" Safari/537.36";
+        }
         web.getSettings().setUserAgentString(ua);
     }
     private void authorize(String url){allowedOnce=url;allowedUntil=SystemClock.elapsedRealtime()+10000;currentPage=url;}
     private void navigate(String url){
         if(!Urls.web(url)){toast("Endereço HTTP/HTTPS inválido");return;}
-        if(shield&&filters.blocks(url,"")){toast("Escudo bloqueou o domínio");blocked.incrementAndGet();return;}
+        if(shield&&filters.blocks(url,url)){lastIssue="Domínio bloqueado pelo escudo: "+Urls.host(url);toast(lastIssue);blocked.incrementAndGet();return;}
         if(atHome){Tab t=tabs.get(active);if(web==null)t.url="";showBrowser();}
-        authorize(url);web.loadUrl(url);
+        applySiteSettings(url);authorize(url);lastIssue="Carregando…";pageLoading=true;web.loadUrl(url);
     }
     private boolean explicitlyAllowed(String to){boolean ok=SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);if(ok){allowedOnce="";allowedUntil=0;}return ok;}
     private WebResourceResponse intercept(WebResourceRequest r){
@@ -145,31 +167,33 @@ public final class MainActivity extends Activity implements HomeView.Actions {
                 if(!r.isForMainFrame()&&(to.startsWith("blob:")||to.startsWith("data:")||to.equals("about:blank")))return false;
                 blocked.incrementAndGet();if(r.isForMainFrame())toast("Abertura de aplicativo externo bloqueada");return true;
             }
-            if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();return true;}
+            if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();if(r.isForMainFrame())lastIssue="Endereço bloqueado por filtro: "+Urls.host(to);return true;}
             if(!r.isForMainFrame())return false;
             boolean trusted=explicitlyAllowed(to);
             boolean gesture=r.hasGesture()&&!r.isRedirect();
-            if(!shield||Urls.navigationAllowed(currentPage,to,gesture,trusted,false))return false;
+            if(!shield||Urls.navigationAllowed(currentPage,to,gesture,trusted,false)){applySiteSettings(to);return false;}
             blocked.incrementAndGet();
-            // Não transformar publicidade bloqueada em mais um pop-up nativo.
+            lastIssue="Redirecionamento não solicitado bloqueado: "+Urls.host(to);
             return true;
         }
         @Override public void onPageStarted(WebView v,String url,Bitmap b){
             if(v!=web)return;
-            if(Urls.web(url)){currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
-            if(shield)v.evaluateJavascript(shieldJs,null);
+            if(Urls.web(url)){pageLoading=true;applySiteSettings(url);currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
         }
         @Override public void onPageFinished(WebView v,String url){
             if(v!=web)return;
             if(Urls.web(url)){icons.fetchVisited(url);currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
-            if(shield)v.evaluateJavascript(shieldJs,null);CookieManager.getInstance().flush();measure(false);
+            pageLoading=false;if("Carregando…".equals(lastIssue))lastIssue="Página carregada";if(shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);CookieManager.getInstance().flush();
         }
         @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-            if(v==web&&r.isForMainFrame()&&foreground&&!atHome)toast("Página indisponível. Menu → Recarregar ou Início → outro espelho.");
+            if(v==web&&r.isForMainFrame()){pageLoading=false;lastIssue="Falha de carregamento ("+e.getErrorCode()+"): "+e.getDescription();if(foreground&&!atHome)toast("Página não carregou. Menu → Diagnóstico.");}
         }
-        @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();toast("Certificado HTTPS inválido: acesso cancelado.");}
+        @Override public void onPageCommitVisible(WebView v,String url){if(v==web&&shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);}
+        @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){if(v==web&&r.isForMainFrame()){pageLoading=false;lastIssue="Resposta HTTP "+response.getStatusCode();}}
+        @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();lastIssue="Certificado HTTPS inválido";pageLoading=false;toast("Certificado HTTPS inválido: acesso cancelado.");}
         @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
             if(v==web){
+                shieldScript=null;pageLoading=false;lastIssue="Renderização interrompida";
                 if(v.getParent()!=null)((ViewGroup)v.getParent()).removeView(v);v.destroy();web=null;exitFullscreen();
                 if(!atHome&&!isFinishing()){showHome();toast("A página foi encerrada para liberar memória. Abra novamente.");}
             }else v.destroy();
@@ -186,15 +210,17 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         @Override public void onGeolocationPermissionsShowPrompt(String o,GeolocationPermissions.Callback c){c.invoke(o,false,false);}
         @Override public void onShowCustomView(View v,CustomViewCallback callback){
             if(fullView!=null){callback.onCustomViewHidden();return;}
-            fullView=v;fullCallback=callback;root.removeAllViews();root.addView(v,new FrameLayout.LayoutParams(-1,-1));
-            pointer=new PointerLayer(MainActivity.this);root.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;immersive();
+            fullView=v;fullCallback=callback;fullscreenLayer=new FrameLayout(MainActivity.this);fullscreenLayer.setBackgroundColor(android.graphics.Color.BLACK);
+            fullscreenLayer.addView(v,new FrameLayout.LayoutParams(-1,-1));root.addView(fullscreenLayer,new FrameLayout.LayoutParams(-1,-1));
+            pointer=new PointerLayer(MainActivity.this);fullscreenLayer.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;v.requestFocus();immersive();
         }
         @Override public void onHideCustomView(){exitFullscreen();}
     }
     private void exitFullscreen(){
         if(fullView==null)return;
-        root.removeAllViews();fullView=null;WebChromeClient.CustomViewCallback cb=fullCallback;fullCallback=null;if(cb!=null)cb.onCustomViewHidden();
-        if(!atHome&&browser!=null){root.addView(browser,new FrameLayout.LayoutParams(-1,-1));pointer=new PointerLayer(this);if(webArea!=null){while(webArea.getChildCount()>1)webArea.removeViewAt(webArea.getChildCount()-1);webArea.addView(pointer,new FrameLayout.LayoutParams(-1,-1));}pointerMode=true;}immersive();
+        FrameLayout overlay=fullscreenLayer;fullscreenLayer=null;fullView=null;WebChromeClient.CustomViewCallback cb=fullCallback;fullCallback=null;
+        if(overlay!=null)root.removeView(overlay);if(cb!=null)cb.onCustomViewHidden();
+        if(!atHome&&webArea!=null&&web!=null){pointer=new PointerLayer(this);while(webArea.getChildCount()>1)webArea.removeViewAt(webArea.getChildCount()-1);webArea.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointerMode=true;web.requestFocus();}immersive();
     }
     private void pauseMedia(){if(web!=null)web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);}
     private void hibernate(boolean snapshot){
@@ -202,7 +228,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         if(Urls.web(web.getUrl()==null?"":web.getUrl()))t.url=web.getUrl();
         if(snapshot){Bundle b=new Bundle();web.saveState(b);t.snapshot=b;}
         web.stopLoading();web.onPause();web.pauseTimers();if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
-        web.destroy();web=null;currentPage="";blocked.set(0);popupCount=0;
+        if(shieldScript!=null){try{shieldScript.remove();}catch(RuntimeException|LinkageError ignored){}shieldScript=null;}web.destroy();web=null;currentPage="";pageLoading=false;blocked.set(0);popupCount=0;
     }
     private void selectTab(int i){if(i<0||i>=tabs.size())return;if(i!=active){hibernate(true);active=i;}if(tabs.get(active).url.isEmpty())showHome();else showBrowser();}
     private void newTab(){if(tabs.size()>=MAX_TABS){toast("Limite de seis abas. Feche uma primeiro.");return;}hibernate(true);tabs.add(new Tab());active=tabs.size()-1;showHome();}
@@ -266,13 +292,20 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         String[] list=new String[tabs.size()+2];for(int i=0;i<tabs.size();i++)list[i]=(i==active?"● ":"○ ")+tabs.get(i).title;list[tabs.size()]="+ Nova aba";list[tabs.size()+1]="Fechar aba atual";
         new AlertDialog.Builder(this).setTitle("Abas • "+tabs.size()+"/"+MAX_TABS).setItems(list,(d,w)->{if(w<tabs.size())selectTab(w);else if(w==tabs.size())newTab();else closeTab();}).setNegativeButton("Voltar",null).show();
     }
+    private void diagnostic(){
+        if(web==null)return;
+        String host=Urls.host(currentPage);if(host.isEmpty()){toast("Abra uma página primeiro");return;}
+        String status=lastIssue+"\n\nSite: "+host+"\nBloqueios: "+(blocked.get()+popupCount)+"\nVPN DNS: "+(DnsVpnService.active?"Ativa":"Inativa")+"\nCompatibilidade do player: "+(host.equals(compatHost)?"Ativa":"Inativa");
+        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Diagnóstico da página").setMessage(status).setNegativeButton("Fechar",null).setPositiveButton("Recarregar",(a,b)->{lastIssue="Carregando…";web.reload();});
+        d.setNeutralButton("Compatibilidade do player",(a,b)->new AlertDialog.Builder(this).setTitle("Compatibilidade só neste site").setMessage("Permite cookies de terceiros e reduz a filtragem visual neste domínio. O bloqueio de rede e de janelas novas permanece ativo. Desative se não for necessário.").setNegativeButton("Cancelar",null).setPositiveButton(host.equals(compatHost)?"Desativar":"Ativar",(x,y)->{compatHost=host.equals(compatHost)?"":host;configureShield();applySiteSettings(currentPage);web.reload();}).show());d.show();
+    }
     private void browserMenu(){
-        String[] entries={"Endereço ou pesquisa","Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Mostrar / ocultar barra","Modo foco / cursor","Escudo e bloqueios","Configurações","Central • Atualizar"};
+        String[] entries={"Endereço ou pesquisa","Início","Abas","Favoritar página","Histórico","Recarregar","Voltar página","Mostrar / ocultar barra","Modo foco / cursor","Escudo e bloqueios","Configurações","Central • Atualizar","Diagnóstico da página","VPN DNS","Recarregar sem VPN"};
         new AlertDialog.Builder(this).setTitle("Internet").setItems(entries,(d,w)->{
             switch(w){case 0:address();break;case 1:showHome();break;case 2:tabs();break;case 3:add();break;case 4:history();break;case 5:web.reload();break;case 6:if(web.canGoBack())web.goBack();else showHome();break;
                 case 7:boolean visible=toolbar.getVisibility()!=View.VISIBLE;toolbar.setVisibility(visible?View.VISIBLE:View.GONE);pointerMode=!visible;pointer.setVisibility(visible?View.GONE:View.VISIBLE);if(visible)menuButton.requestFocus();else web.requestFocus();break;
                 case 8:pointerMode=!pointerMode;pointer.setVisibility(pointerMode?View.VISIBLE:View.GONE);web.requestFocus();toast(pointerMode?"Cursor ativo":"Foco nativo ativo");break;
-                case 9:shieldDialog();break;case 10:settings();break;case 11:update();break;}
+                case 9:shieldDialog();break;case 10:settings();break;case 11:update();break;case 12:diagnostic();break;case 13:vpn();break;case 14:if(!DnsVpnService.active){web.reload();break;}new AlertDialog.Builder(this).setTitle("Testar sem VPN").setMessage("Desativa apenas a VPN DNS. O escudo de anúncios continua ligado.").setNegativeButton("Cancelar",null).setPositiveButton("Testar",(x,y)->{stopService(new Intent(this,DnsVpnService.class));ui.postDelayed(()->{if(web!=null&&!atHome)web.reload();},800);}).show();break;}
         }).setNegativeButton("Voltar",null).show();
     }
     @Override public void settings(){
@@ -287,7 +320,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }).setNegativeButton("Voltar",null).show();
     }
     private static String mb(long n){return String.format(Locale.US,"%.1f",n/(1024d*1024));}
-    private void measure(boolean force){if(cache==null||isDestroyed())return;cache.check(web,force,cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
+    private void measure(boolean force){if(cache==null||isDestroyed()||(!forced&&!atHome))return;cache.check(web,force,()->atHome&&!isDestroyed(),cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
     @Override public void update(){updater.check();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==701)updater.permissionResult();if(request==702&&result==RESULT_OK)startVpn();}
     private void toast(String s){if(!isFinishing())Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}

@@ -43,8 +43,6 @@
 ||amazon-adsystem.com^
 ||youtube.com/api/stats/ads
 ||youtube.com/pagead/
-||youtube.com/ptracking
-||youtube.com/get_midroll_info
 ||youtube.com/api/stats/qoe?ad
 ||youtube-nocookie.com/pagead/
 ! Redes de anúncios, popunders, intersticiais e redirecionamento.

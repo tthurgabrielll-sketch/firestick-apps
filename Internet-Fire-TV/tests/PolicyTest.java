@@ -43,6 +43,19 @@ public class PolicyTest {
         DnsPacket p=DnsPacket.parse(ip,ip.length);ok(p!=null&&p.name.equals("ads.example.com"));ok(p.port==32100);
         byte[] nx=p.error(3);ok((nx[3]&15)==3&&p.validResponse(nx));byte[] reply=p.reply(nx);ok(DnsPacket.checksum(reply,0,20)==0&&DnsPacket.u16(reply,22)==32100);ok(reply[15]==1&&reply[19]==2);
         ok(DnsPacket.parse(ip,ip.length-1)==null);ip[40]=(byte)0xc0;ok(DnsPacket.parse(ip,ip.length)==null);
+        ok(Urls.navigationAllowed("https://www.youtube.com","https://m.youtube.com/",false,false,false));
+        ok(Urls.navigationAllowed("https://site.com","https://m.site.com/",false,false,false));
+        ok(Urls.navigationAllowed("https://www.youtube.com","https://consent.google.com/",false,false,false));
+        ok(Urls.navigationAllowed("https://consent.google.com","https://www.youtube.com/",false,false,false));
+        ok(!Urls.navigationAllowed("https://youtube.com","https://youtube.com.evil.test/",false,false,false));
+        ok(!Urls.navigationAllowed("https://youtube.com","https://ads.example.com/",false,false,false));
+        f.add("||googlevideo.com^");f.add("||youtubei.googleapis.com^");f.add("||youtube.com/youtubei/v1/player");
+        ok(!f.blocks("https://r1.googlevideo.com/videoplayback","https://m.youtube.com/watch?v=x"));
+        ok(!f.blocks("https://www.youtube.com/youtubei/v1/player","https://m.youtube.com"));
+        ok(!f.blocks("https://youtubei.googleapis.com/youtubei/v1/player","https://www.youtube.com"));
+        ok(f.blocks("https://youtube.com/api/stats/ads","https://youtube.com"));
+        ok(f.blocks("https://r1.googlevideo.com/videoplayback","https://ordinary.test"));
+        ok(!f.blocksDomain("r1.googlevideo.com"));
         System.out.println("PASS: "+checks+" testes de política");
     }
 }

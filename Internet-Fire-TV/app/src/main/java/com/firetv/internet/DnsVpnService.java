@@ -3,6 +3,9 @@ package com.firetv.internet;
 import android.app.*;
 import android.content.*;
 import android.net.VpnService;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.*;
 import android.system.OsConstants;
 import java.io.*;
@@ -37,7 +40,7 @@ public final class DnsVpnService extends VpnService {
             if(tun==null)throw new IOException("VPN consent required");
             try(java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(getAssets().open("seed_filters.txt"),"UTF-8"))){rules.read(r);}catch(IOException ignored){}
             blocked.set(0);failures.set(0);running=true;active=true;starting=false;
-            pool=new ThreadPoolExecutor(2,4,15,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(40),new ThreadPoolExecutor.AbortPolicy());
+            pool=new ThreadPoolExecutor(4,4,15,TimeUnit.SECONDS,new ArrayBlockingQueue<Runnable>(32),new ThreadPoolExecutor.AbortPolicy());
             refresh=Executors.newSingleThreadScheduledExecutor();
             refresh.scheduleWithFixedDelay(()->{if(running)rules=FilterStore.diskRules(this);},0,10,TimeUnit.MINUTES);
             reader=new Thread(this::readLoop,"internet-dns-tun");reader.start();
@@ -79,12 +82,20 @@ public final class DnsVpnService extends VpnService {
         if(!running)return;
         try{synchronized(out){out.write(packet);}}catch(IOException ignored){}
     }
-    private byte[] resolve(byte[] q){
+    private Network underlying(){
+        ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);if(cm==null)return null;
+        Network activeNetwork=cm.getActiveNetwork();if(usable(cm,activeNetwork))return activeNetwork;
+        for(Network n:cm.getAllNetworks())if(usable(cm,n))return n;return null;
+    }
+    private static boolean usable(ConnectivityManager cm,Network n){if(n==null)return false;NetworkCapabilities c=cm.getNetworkCapabilities(n);return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);}
+    private byte[] resolve(byte[] q){byte[] first=resolveAt(q,"1.1.1.1");return first!=null?first:resolveAt(q,"1.0.0.1");}
+    private byte[] resolveAt(byte[] q,String ip){
         HttpsURLConnection conn=null;
         try{
             // Numeric address avoids recursive DNS lookup. Platform TLS certificate verification remains enabled.
-            conn=(HttpsURLConnection)new URL("https://1.1.1.1/dns-query").openConnection(Proxy.NO_PROXY);
-            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(3500);conn.setReadTimeout(3500);
+            Network network=underlying();if(network==null)return null;
+            conn=(HttpsURLConnection)network.openConnection(new URL("https://"+ip+"/dns-query"),Proxy.NO_PROXY);
+            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(2000);conn.setReadTimeout(2000);
             conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setUseCaches(false);
             conn.setRequestProperty("Accept","application/dns-message");conn.setRequestProperty("Content-Type","application/dns-message");
             conn.setFixedLengthStreamingMode(q.length);
