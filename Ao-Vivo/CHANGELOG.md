@@ -1,1 +1,1 @@
-Ao Vivo 2.4.7 — SeeYou no lugar do atalho YouTube. Ícone e banner explícitos na TV, zoom dos sites ajustável a partir de 75%, respostas mais rápidas aos avisos do BRFlix. Testes locais, sem validação em Fire TV físico. Código correspondente no ZIP em source/.
+Ao Vivo 2.4.8 — ícones PNG por densidade, recurso próprio para TV e nova detecção do aviso Poxa Vida no Stream Verde. Testes locais, sem validação em Fire TV físico. Código correspondente no ZIP em source/.
