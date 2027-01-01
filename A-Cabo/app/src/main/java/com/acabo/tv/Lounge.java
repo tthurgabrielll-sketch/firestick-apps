@@ -45,7 +45,7 @@ final class Lounge {
     TextView mark=a.text("◢ A CABO",19,ACCENT);mark.setTypeface(null,1);nav.addView(mark,new LinearLayout.LayoutParams(0,-1,1.6f));
     for(int i=0;i<tabs.length;i++){int k=i;Button b=a.button(tabs[i],()->go(k));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);b.setSingleLine();b.setTextSize(14);nav.addView(b,new LinearLayout.LayoutParams(0,d(39),i==3?1.7f:i==4?1.45f:1f));}
     scroll=new ScrollView(a);feed=a.linear(1);feed.setPadding(d(22),0,d(22),d(24));scroll.addView(feed);shell.addView(scroll,-1,-1);
-    a.root.addView(layer,-1,-1);go(0);
+    a.root.addView(layer,-1,-1);if(!a.getIntent().getBooleanExtra("live",false))go(0);
  }
  int d(int v){return a.dp(v);}
  void stop(){images.shutdownNow();jobs.shutdownNow();if(vod!=null)vod.close();}
@@ -66,8 +66,8 @@ final class Lounge {
       LinearLayout f=a.linear(0);feed.addView(f);for(int j=0;j<4;j++){int z=j;f.addView(a.button(new String[]{"Tudo","Ao vivo","Filmes","Séries"}[j],()->{filter=z;refresh();}));}
       e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){} public void afterTextChanged(Editable e){} public void onTextChanged(CharSequence s,int x,int y,int z){query=s.toString().trim().toLowerCase(Locale.ROOT);refresh();}});
     }else if(n!=4)hero();
-    results=a.linear(1);feed.addView(results);refresh();
-    for(int i:order)if((n==0&&(i==13||i==14||i==1||i==8))||n==5||n==4||n==Catalog.kind(Catalog.PICKS[i])&&n!=0||hasSaved(i))fetch(i);
+    results=a.linear(1);feed.addView(results);
+    for(int i:order)if((n==0&&(i==13||i==14||i==1||i==8))||n==5||n==4||n==Catalog.kind(Catalog.PICKS[i])&&n!=0||hasSaved(i))fetch(i);refresh();
  }
  boolean hasSaved(int i){for(String k:a.settings.getAll().keySet())if(k.startsWith("fav:"+i+".")||k.startsWith("pos:"+i+"."))return true;return false;}
  void fetch(int i){
@@ -77,12 +77,13 @@ final class Lounge {
         for(M3u.Channel c:channels)items.add(new Item(i,c));
       }catch(Exception ignored){}
       a.ui.post(()->{if(a.destroyed)return;pending.remove(i);if(!items.isEmpty())data.put(i,items);
-        if(details==null&&visible()&&vod==null){if(results.hasFocus())return;refresh();}
+        if(details==null&&visible()&&vod==null){if(results.hasFocus()){results.postDelayed(this::refreshWhenIdle,800);return;}refresh();}
       });
     });
  }
+ void refreshWhenIdle(){if(a.destroyed||details!=null||!visible()||vod!=null)return;if(results.hasFocus()){results.postDelayed(this::refreshWhenIdle,1500);return;}refresh();}
  void image(ImageView view,String url){
-    view.setImageDrawable(null);view.setTag(url);if(!url.startsWith("https://"))return;
+    view.setImageDrawable(null);view.setTag(url);if(!url.startsWith("https://")||images.isShutdown())return;
     Bitmap hit=cache.get(url);if(hit!=null){view.setImageBitmap(hit);return;}
     images.execute(()->{if(!url.equals(view.getTag()))return;
       try{HttpURLConnection h=Catalog.connect(url);h.setConnectTimeout(4500);h.setReadTimeout(4500);byte[] b;
@@ -107,13 +108,13 @@ final class Lounge {
  }
  boolean saved(Item i){return a.settings.getBoolean("fav:"+i.key,false);}
  void toggle(Item i){a.settings.edit().putBoolean("fav:"+i.key,!saved(i)).apply();Toast.makeText(a,saved(i)?"Salvo em Minha Lista":"Removido",0).show();}
- void update(Item i){featured=i;title.setText(i.c.name);sub.setText((i.kind()==0?"●  AO VIVO":i.kind()==1?"FILME":"SÉRIE")+"    /    "+Catalog.TITLES[i.index]);info.setText(i.c.group+"   ·   "+i.c.streams.size()+" fonte(s)");save.setText(saved(i)?"✓ Minha Lista":"+ Minha Lista");image(art,i.c.logo);}
+ void update(Item i){featured=i;title.setText(i.c.name);sub.setText((i.kind()==0?"●  AO VIVO":i.kind()==1?"FILME":"SÉRIE")+"    /    "+Catalog.TITLES[i.index]);info.setText(i.c.group+"   "+i.c.year+"   "+i.c.rating+(i.c.synopsis.isEmpty()?"":"\n"+i.c.synopsis));save.setText(saved(i)?"✓ Minha Lista":"+ Minha Lista");image(art,i.c.logo);}
  void refresh(){
     results.removeAllViews();List<Item> all=new ArrayList<>(),resume=new ArrayList<>(),live=new ArrayList<>(),savedList=new ArrayList<>();
     for(int i:order)for(Item it:data.getOrDefault(i,Collections.emptyList())){
       if(page==1||page==2){if(it.kind()!=page)continue;}
       if(page==5&&((filter!=0&&filter-1!=it.kind())||!(it.c.name+" "+it.c.group).toLowerCase(Locale.ROOT).contains(query)))continue;
-      if(saved(it))savedList.add(it);
+      if(saved(it)||it.kind()==0&&a.favorites.contains(a.channelKey(it.c)))savedList.add(it);
       if(a.settings.getLong("pos:"+it.key,0)>0)resume.add(it);
       if(it.kind()==0)live.add(it);else all.add(it);
     }
@@ -122,6 +123,8 @@ final class Lounge {
     resume.sort((x,y)->Long.compare(a.settings.getLong("at:"+y.key,0),a.settings.getLong("at:"+x.key,0)));
     row("Continuar assistindo",resume);row("Canais ao vivo agora",live);
     if(!all.isEmpty()){
+      List<Item> dated=new ArrayList<>();for(Item x:all)if(x.c.year.matches("[0-9]{4}"))dated.add(x);
+      dated.sort((x,y)->y.c.year.compareTo(x.c.year));row("Lançamentos",dated);
       String genre=resume.isEmpty()?all.get(0).c.group:resume.get(0).c.group;
       Map<String,List<Item>> genres=new LinkedHashMap<>();
       for(Item i:all)genres.computeIfAbsent(i.c.group,k->new ArrayList<>()).add(i);
@@ -144,7 +147,7 @@ final class Lounge {
        name=a.text("",14,WHITE);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.BOTTOM);name.setPadding(d(8),0,d(8),d(7));name.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xf008101e}));f.addView(name,-1,-1);
        flag=a.text("",11,WHITE);f.addView(flag,new FrameLayout.LayoutParams(-2,d(20),Gravity.TOP));
        bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);f.addView(bar,new FrameLayout.LayoutParams(-1,d(6),Gravity.BOTTOM));
-       f.setBackground(a.shape(CARD,0,10));f.setOnFocusChangeListener((v,on)->{float z=on?1.045f:1;v.animate().scaleX(z).scaleY(z).setDuration(130).start();f.setForeground(on?a.shape(0,ACCENT,10):null);name.setTextColor(on?ACCENT:WHITE);});
+       f.setBackground(a.shape(CARD,0,10));f.setOnFocusChangeListener((v,on)->{float z=on?1.045f:1;v.animate().scaleX(z).scaleY(z).setDuration(130).start();f.setForeground(on?a.shape(0,ACCENT,10):null);name.setTextColor(on?ACCENT:WHITE);if(on&&details==null&&page<3&&f.getTag() instanceof Item)update((Item)f.getTag());});
     }
  }
  class Cards extends RecyclerView.Adapter<Holder>{
@@ -152,7 +155,7 @@ final class Lounge {
     public int getItemCount(){return list.size();}
     public Holder onCreateViewHolder(ViewGroup parent,int type){FrameLayout f=new FrameLayout(a);RecyclerView.LayoutParams p=new RecyclerView.LayoutParams(type==1?-1:d(184),d(104));p.setMargins(d(5),d(5),d(5),d(5));f.setLayoutParams(p);return new Holder(f);}
     public int getItemViewType(int p){return (page==4||page==5)&&details==null?1:0;}
-    public void onBindViewHolder(Holder h,int pos){Item i=list.get(pos);h.name.setText(i.c.name);image(h.pic,i.c.logo);
+    public void onBindViewHolder(Holder h,int pos){Item i=list.get(pos);h.itemView.setTag(i);h.name.setText(i.c.name);image(h.pic,i.c.logo);
       h.flag.setText(i.kind()==0?" ● AO VIVO ":saved(i)?" ✓ ":"");h.flag.setBackgroundColor(i.kind()==0?0xffb42645:0xff165f65);
       long total=a.settings.getLong("dur:"+i.key,0),elapsed=a.settings.getLong("pos:"+i.key,0);
       h.bar.setVisibility(total>0&&elapsed>0?View.VISIBLE:View.GONE);h.bar.setProgress((int)(100*elapsed/Math.max(1,total)));
