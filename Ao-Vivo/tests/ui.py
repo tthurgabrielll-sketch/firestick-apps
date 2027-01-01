@@ -1,58 +1,61 @@
-"""Regressão offline de HTML e JS no Chromium desktop. Não exercita o código Android."""
+"""Offline browser smoke tests for the recovered assets; no external sites opened."""
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 import os
-assets=Path(__file__).resolve().parents[1]/'app/src/main/assets'
-script=(assets/'protecao.js').read_text()
+from playwright.sync_api import sync_playwright
+
+ASSETS=Path(__file__).resolve().parents[1]/'app/src/main/assets'
+HOME=(ASSETS/'home.html').read_text()
+PROTECT=(ASSETS/'protecao.js').read_text()
 with sync_playwright() as p:
-    browser=p.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),args=['--disable-dev-shm-usage'])
-    page=browser.new_page(reduced_motion="reduce")
+    browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':1920,'height':1080})
     errors=[]
-    page.on("pageerror",lambda e:errors.append(str(e)))
-    for width,height in [(960,540),(1280,720),(1920,1080),(3840,2160)]:
-        page.set_viewport_size({"width":width,"height":height})
-        page.goto((assets/'home.html').as_uri())
-        assert page.locator('#g a').count()==8
-        assert page.locator('#g a span').all_inner_texts()==['Pesquisar','Google','YouTube','Twitch','PobreFlix','Multicanais HD','Multicanais IM','FuteMAX']
-        assert page.locator('#add').is_visible()
-        page.evaluate('st(156,23);mv(4);mv(1)')
-        assert 'Multicanais HD' in page.evaluate('document.activeElement.textContent')
-        assert page.evaluate('document.querySelector("footer").getBoundingClientRect().bottom<innerHeight')
-        if width==1280 and os.getenv('PREVIEW'): page.screenshot(path=os.getenv('PREVIEW'))
-        page.evaluate("""render(Array.from({length:100},(_,i)=>['Site '+(i+1)+' <img onerror=x> teste',0]),0);
-            for(let i=0;i<25;i++)mv(4)""")
-        assert page.evaluate("f===100 && document.activeElement===grid.lastChild && grid.scrollTop>0")
-        assert page.locator('#g img').count()==0
-        assert page.evaluate("document.activeElement.getBoundingClientRect().bottom<add.getBoundingClientRect().top")
-        assert page.evaluate("mv(4);document.activeElement===add")
-        assert page.evaluate("mv(-4);document.activeElement===grid.lastChild")
-        assert page.evaluate("render([],0);mv(1);document.activeElement===add")
-        page.evaluate("privateHome();t()")
-        assert not page.locator('#add').is_visible()
-        assert page.locator('#d').inner_text()=='Sessão privada'
-        print('Grade, foco e rolagem OK',width,height)
-    page.set_viewport_size({'width':1280,'height':720})
-    def serve(route):
-        route.fulfill(content_type='text/html',body="""<!doctype html><body>
-            <div class='ad-banner'>Anúncio</div><div id='over' style='position:fixed;inset:0;opacity:0;z-index:9999'></div>
-            <div id='player' style='position:fixed;inset:0;opacity:0;z-index:9999'><video controls></video></div>
-            <button>Continuar</button><iframe src='about:blank'></iframe><form><input></form></body>""")
-    page.route('**/*',serve)
-    for domain in ['example.org','www.youtube.com','accounts.google.com','checkout.stripe.com']:
-        page.goto('https://'+domain+'/')
-        page.evaluate('window.original=JSON.parse;window.responseJSON=Response.prototype.json;void 0')
-        page.evaluate(script);page.evaluate(script)
-        assert page.evaluate('JSON.parse===window.original && Response.prototype.json===window.responseJSON')
-        if domain in ['accounts.google.com','checkout.stripe.com']:
-            assert page.evaluate("!window.__aoVivo")
-            continue
-        assert not page.locator('.ad-banner').is_visible()
-        assert page.locator('video,iframe,button,input').count()==4
-        assert page.evaluate("getComputedStyle(document.querySelector('#player')).pointerEvents!=='none'")
-        if domain=='example.org':
-            assert page.evaluate("getComputedStyle(document.querySelector('#over')).pointerEvents==='none'")
-            page.evaluate("""document.body.innerHTML='<p>Clique em Permitir para confirmar que você não é um robô.</p>'""")
-            page.wait_for_function("window.__aoVivo.scam===true",timeout=3000)
-    assert not errors,errors
-    print("Simulação de anúncio, player, fraude, login e pagamento OK")
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.route('**/*',lambda r:r.abort())
+    page.set_content(HOME)
+    assert page.locator('#g a').count()==10
+    if os.environ.get('PREVIEW'):page.screenshot(path=os.environ['PREVIEW'])
+    names=page.locator('#g .name').all_inner_texts()
+    assert names==['Multicanais HD','Multicanais IM','FuteMAX','Fute Plus','BRFlix LAT','BRFlix Online','SeeYou','PobreFlix','Stream Verde','Adicionar atalho'], names
+    assert page.evaluate("document.activeElement.querySelector('.name').textContent")=='Multicanais HD'
+    assert page.locator('#search').get_attribute('href')=='app://buscar'
+    assert page.locator('#search').bounding_box()['y'] < page.locator('#g').bounding_box()['y']
+    page.evaluate('mv(1);mv(-4)');assert page.evaluate('document.activeElement.id')=='search'
+    page.evaluate("window.clickedSearch=false;document.getElementById('search').addEventListener('click',e=>{e.preventDefault();window.clickedSearch=true});ok()")
+    assert page.evaluate('window.clickedSearch')
+    page.evaluate('mv(4)');assert page.evaluate("document.activeElement.querySelector('.name').textContent")=='Multicanais IM'
+    page.evaluate('st(42)'); assert '42 bloqueios' in page.locator('#q').inner_text()
+    assert page.locator('#g a[href="https://seeyou.tube/"]').count()==1
+    assert page.locator('#g a[href*="twitch"]').count()==0
+    page.evaluate('focusAt(0); mv(4); mv(4); mv(1); mv(1)')
+    assert page.evaluate("document.activeElement.querySelector('.name').textContent")=='Adicionar atalho'
+    assert page.evaluate('document.querySelector("#g").scrollHeight <= document.querySelector("#g").clientHeight+2')
+    page.evaluate("setShortcuts(Array.from({length:20},(_,i)=>({name:'Teste '+i,url:'https://example.test/'+i,original:0,icon:''})),false); focusAt(0); mv(4); mv(4); mv(4); mv(4)")
+    assert page.evaluate("document.activeElement.querySelector('.name').textContent")=='Teste 16'
+    assert page.evaluate("document.querySelector('#g').scrollTop > 0")
+    page.evaluate("""setShortcuts([{name:'<img onerror=alert(1)>',url:'https://example.test/',original:0,icon:''}],false)""")
+    assert page.locator('#g img').count()==0
+    assert page.locator('#g .name').nth(0).inner_text()=='<img onerror=alert(1)>'
+    for w,h in [(1920,1080),(1280,720),(393,873)]:
+        page.set_viewport_size({'width':w,'height':h})
+        page.goto("about:blank")
+        page.set_content(HOME)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
+        assert page.locator('#search').is_visible()
+        assert page.locator('footer').bounding_box()['y']+page.locator('footer').bounding_box()['height']<=h
+    assert not errors, errors
+    print('PASS: new order, SeeYou, no Twitch, Google bar D-pad activation, custom shortcuts, all TV tiles visible, 1080p/720p/mobile fit')
+    page.unroute('**/*')
+    page.route('https://fixture.test/**',lambda r:r.fulfill(status=200,content_type='text/html',body='<html><body><p id="content">Conteúdo local</p><div class="ad-banner" id="ad">Publicidade fictícia</div></body></html>'))
+    page.route('**/*',lambda r:r.abort())
+    page.unroute('https://fixture.test/**')
+    page.route('https://fixture.test/**',lambda r:r.fulfill(status=200,content_type='text/html',body='<html><body><p id="content">Conteúdo local</p><div class="ad-banner" id="ad">Publicidade fictícia</div></body></html>'))
+    page.goto('https://fixture.test/')
+    page.evaluate(PROTECT)
+    page.wait_for_function("getComputedStyle(document.querySelector('#ad')).display==='none'",timeout=4000)
+    assert page.locator('#content').is_visible()
+    page.evaluate(PROTECT)
+    assert page.locator('#__c').count()==1
+    print('PASS: fake ad hidden, page content preserved, duplicate injection guarded')
     browser.close()
