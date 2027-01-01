@@ -3,6 +3,8 @@ import android.app.job.*;
 import android.content.*;
 import java.util.concurrent.*;
 
+// Background service only checks the update manifest. The foreground catalogue owns
+// batched TTL refreshes; never parse the global index or millons of VOD items here.
 public final class RefreshJob extends JobService {
     static final int ID=501;
     private ExecutorService executor;
@@ -17,10 +19,7 @@ public final class RefreshJob extends JobService {
     @Override public boolean onStartJob(JobParameters p){
         executor=Executors.newSingleThreadExecutor();
         task=executor.submit(()->{boolean retry=false;try {
-            Hub hub=new Hub(this);hub.refresh(true);hub.check(true);Catalog c=new Catalog(this);c.paths(true);
-            String last=c.lastPath();c.load(last,true);
-            if(!last.equals("countries/br.m3u"))c.load("countries/br.m3u",true);
-            if(!last.equals("index.m3u"))c.load("index.m3u",true);
+            Hub hub=new Hub(this);hub.refresh(false);hub.check(false);
         }catch(Exception e){retry=true;}finally{jobFinished(p,retry);executor.shutdown();}});
         return true;
     }

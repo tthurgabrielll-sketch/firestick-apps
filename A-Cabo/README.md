@@ -29,3 +29,5 @@ Na versão 2.2, Ao vivo é a primeira aba e a primeira estação disponível é 
 - Testes sintéticos de idioma, prioridades, 10 mil títulos fora da inicialização, fallback, cache, navegação e resolução. A disponibilidade de cada canal real e estabilidade no Fire TV 4K físico dependem do aparelho e da rede; os relatos do usuário não certificam todos os endereços da lista.
 
 - A verificação automática pela Central reaplica revisões ao cache sem forçar novamente todos os downloads. A atualização manual continua renovando as listas. O modo de fixtures é exclusivo de pacotes Android depuráveis e não atua no APK de publicação.
+
+- O serviço periódico deixou de baixar e interpretar o índice mundial, lista do Brasil e última lista à força; apenas verifica revisões e APK. O catálogo controla a renovação por TTL, evitando que o serviço concorra por memória com o player.
