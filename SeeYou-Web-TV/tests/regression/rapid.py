@@ -13,7 +13,7 @@ guide.innerHTML=Array.from({length:200},(_,i)=>
   '<div><div role="button" tabindex="0" class="group" id="r'+i+'">Canal '+i+
   '<button>Programa</button>'.repeat(20)+'</div></div>').join('');
 window.updates=0;window.clicks=[];
-guide.onfocusin=e=>{updates++;panel.innerHTML='<span>Detalhes</span>'.repeat(40)};
+guide.addEventListener('focusin',()=>{window.updates++;panel.innerHTML='<span>Detalhes</span>'.repeat(40)});
 guide.onclick=e=>clicks.push(e.target.id);
 setInterval(()=>panel.textContent='Agora',1000);
 </script>"""
@@ -24,6 +24,7 @@ with sync_playwright() as pw:
     page.route('**/*', lambda r:r.fulfill(content_type='text/html',body=html))
     page.goto('https://fixture.invalid/live')
     page.locator('#r1').focus()
+    assert page.evaluate('window.updates > 0'), 'focusin counter did not register initial focus'
     page.evaluate('updates=0')
     for i in range(10):
         page.keyboard.press('ArrowDown',delay=18)
