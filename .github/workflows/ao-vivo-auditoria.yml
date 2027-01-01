@@ -1,0 +1,42 @@
+name: Ao Vivo - auditar base 230
+on:
+  push:
+    branches: [ao-vivo]
+    paths: ['.github/workflows/ao-vivo-auditoria.yml']
+permissions:
+  contents: read
+jobs:
+  auditar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verificar origem e recuperar fontes Java e recursos
+        run: |
+          set -euo pipefail
+          app=apk/Navegador-Voz.apk
+          echo "8f173372af6bc7853850f0c7238cc2d74b07218e12a2fb22477fbc9c4c4d14d8  $app" | sha256sum -c
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$tools/apksigner" ]; then yes | sdkmanager 'build-tools;35.0.0' || test -x "$tools/apksigner"; fi
+          mkdir relatorio
+          "$tools/apksigner" verify --print-certs --verbose "$app" | tee relatorio/certificado.txt
+          grep -q 'dbdfe51cf6f4cb2c9cf51bbd5513af328a537eb1ab2795a37ca070ccb7802808' relatorio/certificado.txt
+          "$tools/aapt" dump badging "$app" > relatorio/badging.txt
+          "$tools/aapt" dump resources "$app" > relatorio/recursos.txt
+          "$tools/dexdump" -d "$app" | sed -n '/Class descriptor.*Lbr\/navegador\//,$p' | gzip > relatorio/dexdump.gz
+          curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip -o jadx.zip
+          echo '5a8b480839c9c61527895d81d5572182279d973abe112047417f237df958a3aa  jadx.zip' | sha256sum -c
+          unzip -q jadx.zip -d jadx
+          bash jadx/bin/jadx --show-bad-code -d base "$app" > relatorio/jadx.log 2>&1 || tail -50 relatorio/jadx.log
+          cp -r base/sources/br relatorio/
+          cp base/resources/AndroidManifest.xml relatorio/
+          cp -r base/resources/res relatorio/res
+          ls -lh relatorio/br/navegador/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-base-230
+          path: relatorio/
+          retention-days: 3
+          if-no-files-found: error
