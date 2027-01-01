@@ -1,0 +1,39 @@
+name: Internet 104 device audit
+on:
+  push:
+    branches: [audit-internet-104]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Verify signed release and create original silent video fixture
+        run: |
+          curl --fail --location --retry 3 'https://github.com/tthurgabrielll-sketch/firestick-apps/releases/download/central-internet-104/Internet-104.apk' -o Internet-104.apk
+          echo '7037f0db610f05bfbcc4a4f729c1c78c7192adefe2b4bb406841a74d8f31195a  Internet-104.apk' | sha256sum -c -
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -t 5 -c:v libx264 -pix_fmt yuv420p -movflags +faststart -an audit-clip.mp4
+      - name: Run actual signed APK on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: Nexus 6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python3 Internet-Fire-TV/tests/device-audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internet-104-device-audit
+          path: audit-results/
+          if-no-files-found: warn
