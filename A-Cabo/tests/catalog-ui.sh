@@ -45,7 +45,7 @@ def screen():
 def shot(name):
     with open(name,"wb") as f: subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
 def tap(tree,text):
-    n=next(n for n in tree.iter("node") if n.get("text")==text)
+    n=next(n for n in tree.iter("node") if n.get("text","").casefold()==text.casefold())
     x,y,w,h=map(int,re.findall(r"\d+",n.get("bounds")))
     subprocess.run(["adb","shell","input","tap",str((x+w)//2),str((y+h)//2)],check=True)
 root=screen()
@@ -80,9 +80,16 @@ assert "Diagnóstico de canais" in diagnostic and any("vídeo confirmado" in x f
 tap(root,"Ver emissoras");time.sleep(.5);root=screen();diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic channels:",diagnostic)
 assert any("Globo SP" in x and "Vídeo confirmado" in x for x in diagnostic),"actual frame recorded"
 sbt=next(x for x in diagnostic if x.startswith("SBT"))
-tap(root,sbt);time.sleep(.4);root=screen();tap(root,"Sintonizar");time.sleep(5)
-root=screen();names=[n.get("text","") for n in root.iter("node")];print("After failed SBT:",names)
-assert "SBT" not in names,"fully failed channel must not stay in live list" 
+assert "Suspenso" in sbt, "definitive failure must suspend SBT fixture"
+tap(root,sbt);time.sleep(.4);root=screen()
+cause=[n.get("text","") for n in root.iter("node")]
+print("Failure detail:",cause)
+assert any("Endereço não encontrado" in x for x in cause),"definitive HTTP failure reason"
+subprocess.run(["adb","shell","input","keyevent","4"],check=True)
+time.sleep(.4);root=screen()
+names=[n.get("text","") for n in root.iter("node")]
+print("After failed SBT:",names)
+assert "SBT" not in names,"fully failed channel must not stay in live list"
 PY
 adb shell am force-stop "$P"
 adb logcat -c

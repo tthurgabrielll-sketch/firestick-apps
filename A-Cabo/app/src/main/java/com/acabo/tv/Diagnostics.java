@@ -16,7 +16,7 @@ final class Diagnostics {
             alternatives+=c.streams.size();blocked+=c.streams.size()-a.availability.usable(c);
             if(a.isFavorite(c)||a.availability.hidden(c))report.add(c);
         }
-        String summary=channels.size()+" canais · "+alternatives+" fontes\n"+confirmed+" com vídeo confirmado · "+hidden+" ocultos · "+pending+" pendentes\n"+blocked+" fontes em espera\n\nO teste HTTP verifica o servidor, não garante imagem. A reprodução confirma a fonte.";
+        String summary=channels.size()+" canais · "+alternatives+" fontes\n"+confirmed+" com vídeo confirmado · "+hidden+" oculto"+(hidden==1?"":"s")+" · "+pending+" pendente"+(pending==1?"":"s")+"\n"+blocked+" fonte"+(blocked==1?"":"s")+" em espera\n\nO teste HTTP verifica o servidor, não garante imagem. A reprodução confirma a fonte.";
         if(a.lounge!=null)summary+="\n\nListas: "+a.lounge.sourceStatus();
         String[] names=new String[report.size()];for(int i=0;i<report.size();i++){M3u.Channel c=report.get(i);names[i]=c.name+"  •  "+a.availability.state(c)+"  ("+a.availability.usable(c)+"/"+c.streams.size()+")";}
         AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("Diagnóstico de canais").setMessage(summary)
