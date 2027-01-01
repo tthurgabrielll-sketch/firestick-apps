@@ -320,7 +320,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }).setNegativeButton("Voltar",null).show();
     }
     private static String mb(long n){return String.format(Locale.US,"%.1f",n/(1024d*1024));}
-    private void measure(boolean force){if(cache==null||isDestroyed()||(!forced&&!atHome))return;cache.check(web,force,()->atHome&&!isDestroyed(),cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
+    private void measure(boolean force){if(cache==null||isDestroyed()||(!force&&!atHome))return;cache.check(web,force,()->atHome&&!isDestroyed(),cleared->{if(cleared&&foreground)toast("Cache limpo • "+mb(cache.cacheBytes)+" MB restantes");});}
     @Override public void update(){updater.check();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==701)updater.permissionResult();if(request==702&&result==RESULT_OK)startVpn();}
     private void toast(String s){if(!isFinishing())Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
