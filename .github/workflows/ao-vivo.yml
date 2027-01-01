@@ -1,0 +1,46 @@
+name: Ao Vivo - compilar
+on:
+  push:
+    branches: [ao-vivo]
+    paths: ['Ao-Vivo/app/**','Ao-Vivo/*.gradle','Ao-Vivo/gradle.properties','Ao-Vivo/tests/**','.github/workflows/ao-vivo.yml']
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar release sem assinatura
+        working-directory: Ao-Vivo
+        run: |
+          set -euo pipefail
+          bash tests/check.sh
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon :app:assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/Ao-Vivo-sem-assinatura.apk
+          cd dist
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging *.apk > identidade.txt
+          head -1 identidade.txt
+          grep -F "package: name='br.navegador.voz.recuperado' versionCode='240'" identidade.txt
+          ! grep -q '^application-debuggable' identidade.txt
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 *.apk
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ao-vivo-release-unsigned
+          path: Ao-Vivo/dist/
+          if-no-files-found: error
+          retention-days: 3
+
