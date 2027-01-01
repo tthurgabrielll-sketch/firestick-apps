@@ -44,6 +44,10 @@ for i,p in enumerate(paths):
     xml+=f'<long name="updated:{p}" value="{int(time.time()*1000)}"/>'
 xml+='</map>'
 subprocess.run(["adb","shell","run-as com.acabo.tv sh -c 'cat > shared_prefs/catalog.xml'"],input=xml.encode(),check=True)
+# Prevent the real Central from overwriting the local fixtures while this test runs.
+now=int(time.time()*1000)
+hub=f'<map><long name="checked" value="{now}"/><long name="apkTime" value="{now}"/></map>'
+subprocess.run(["adb","shell","run-as com.acabo.tv sh -c 'cat > shared_prefs/hub.xml'"],input=hub.encode(),check=True)
 PY
 adb logcat -c
 adb shell am start -n "$P/.MainActivity"
@@ -96,6 +100,12 @@ time.sleep(5);root=screen();texts=[n.get("text","") for n in root.iter("node")];
 assert "Guia" not in texts,"live pane not visible on Movies"
 assert "Filme Alfa" in texts and "Filme Gama" in texts,"merged movies missing"
 assert texts.count("Filme Alfa")==1,"duplicate film displayed"
+# The mixed list is intentionally deferred until entering VOD. All 5000 titles must then appear.
+for _ in range(8):
+    if any("5002 títulos" in x for x in texts):break
+    time.sleep(1);root=screen();texts=[n.get("text","") for n in root.iter("node")]
+print("Full VOD:",texts[:30])
+assert any("5002 títulos" in x for x in texts),"full mixed VOD catalog retained"
 shot("A-Cabo-filmes.png")
 tap(root,"Séries");time.sleep(2);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Series:",texts)
 assert "Série Beta" in texts,"series grouped"
@@ -106,6 +116,7 @@ assert "Globo SP" in names and "Canal Teste" not in names,"prioritized favorites
 tap(root,"Perfil");time.sleep(.4);root=screen();tap(root,"Diagnóstico de canais");time.sleep(.4);root=screen()
 diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic:",diagnostic);shot("A-Cabo-diagnostico.png")
 assert "Diagnóstico de canais" in diagnostic and any("vídeo confirmado" in x for x in diagnostic),"device-local diagnosis"
+assert any("9 canais" in x for x in diagnostic),"synthetic catalog isolated from external Central"
 tap(root,"Ver emissoras");time.sleep(.5);root=screen();diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic channels:",diagnostic)
 assert any("Globo SP" in x and "Vídeo confirmado" in x for x in diagnostic),"actual frame recorded"
 if not any(x.startswith("SBT") for x in diagnostic):
