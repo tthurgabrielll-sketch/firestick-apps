@@ -1,4 +1,5 @@
 package com.acabo.tv;
+
 import android.app.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -12,165 +13,223 @@ import java.io.*;
 import java.net.*;
 import static com.acabo.tv.MainActivity.*;
 
-// Catálogo sob demanda: a navegação independe da disponibilidade de cada fonte.
+// Streaming lounge: independent source downloads, background deduplication, recycled native cards.
 final class Lounge {
  final MainActivity a;
  final FrameLayout layer;
  final LinearLayout shell,nav,feed;
  final ScrollView scroll;
- final ExecutorService jobs=Executors.newFixedThreadPool(2),images=Executors.newFixedThreadPool(3);
- final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(8192){
-    protected int sizeOf(String key,Bitmap b){return b.getByteCount()/1024+1;}
- };
- final Map<Integer,List<Item>> data=new LinkedHashMap<>();
- final Set<Integer> pending=new HashSet<>();
- final String[] tabs={"Início","Filmes","Séries","Canais ao Vivo","Minha Lista","Buscar","Perfil"};
- final int[] order={13,14,1,8,9,11,12,3,5,6,7,0,2,4,10,15};
- int page=0,filter=0;String query="";
+ final ExecutorService jobs=Executors.newFixedThreadPool(3),indexer=Executors.newSingleThreadExecutor();
+ final ThreadPoolExecutor images=new ThreadPoolExecutor(3,3,0,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<>(80),new ThreadPoolExecutor.DiscardOldestPolicy());
+ final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(12288){protected int sizeOf(String key,Bitmap b){return b.getByteCount()/1024+1;}};
+ final Map<Integer,Unified.Source> sources=new HashMap<>(); // indexer only
+ final Set<Integer> pending=new HashSet<>(),loaded=new HashSet<>();
+ final String[] tabs={"Início","Filmes","Séries","Ao vivo","Minha Lista","Buscar","Perfil","Animes","Doramas"};
+ final int[] navOrder={0,1,2,7,8,3,4,5,6};
+ final int[] order={13,14,8,9,11,12,1,5,2,4,3,6,7,10,15,0,16};
+ final Map<Integer,Button> menu=new HashMap<>();
+ List<Item> items=Collections.emptyList();
+ final Map<String,List<Item>> seriesIndex=new LinkedHashMap<>();
+ int page=0,filter=0,failed=0; String query="",genre="Todos",sort="A–Z";
  Item featured,details;
- ImageView art;TextView title,sub,info;Button save;
+ ImageView art;TextView title,sub,info,summary;Button save;
  LinearLayout results;
- View returnFocus;
+ RecyclerView gridView; Cards gridCards;
  Vod vod;
+ volatile boolean stopped;
  static class Item{
-   final int index; final M3u.Channel c;final String key;
-   Item(int i,M3u.Channel value){index=i;c=value;key=i+"."+java.util.UUID.nameUUIDFromBytes((c.name+"|"+c.id).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-   int kind(){return Catalog.kind(Catalog.PICKS[index]);}
-   String series(){return c.name.replaceFirst("(?i)\\s*[-–:]?\\s*(?:S\\d{1,3}\\s*E\\d+|T\\d+\\s*E\\d+|\\d+x\\d+|epis[oó]dio\\s*\\d+).*","").trim();}
+   final int index; final M3u.Channel c;final String key,groupKey,facet; final int kind; final Set<String> legacy;
+   Item(Unified.Entry e){index=e.index;c=e.channel;key=e.key;kind=e.kind;groupKey=e.groupKey;facet=e.facet;legacy=e.legacy;}
+   int kind(){return kind;}
+   String series(){return Unified.seriesTitle(c);}
+   String label(){return kind==Unified.SERIES?series():c.name;}
  }
  Lounge(MainActivity m){
-    a=m;layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(1);layer.addView(shell,-1,-1);
-    nav=a.linear(0);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setPadding(d(16),0,d(16),0);
-    shell.addView(nav,-1,d(55));
-    TextView mark=a.text("◢ A CABO",19,ACCENT);mark.setTypeface(null,1);nav.addView(mark,new LinearLayout.LayoutParams(0,-1,1.6f));
-    for(int i=0;i<tabs.length;i++){int k=i;Button b=a.button(tabs[i],()->go(k));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);b.setSingleLine();b.setTextSize(14);nav.addView(b,new LinearLayout.LayoutParams(0,d(39),i==3?1.7f:i==4?1.45f:1f));}
-    scroll=new ScrollView(a);feed=a.linear(1);feed.setPadding(d(22),0,d(22),d(24));scroll.addView(feed);shell.addView(scroll,-1,-1);
-    a.root.addView(layer,-1,-1);if(!a.getIntent().getBooleanExtra("live",false))go(0);
+    a=m;layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(0);layer.addView(shell,-1,-1);
+    nav=a.linear(1);nav.setPadding(d(12),d(14),d(10),d(12));nav.setBackgroundColor(0xff121722);
+    shell.addView(nav,new LinearLayout.LayoutParams(d(142),-1));
+    TextView mark=a.text("A CABO",24,WHITE);mark.setTypeface(null,1);mark.setPadding(d(10),0,0,0);nav.addView(mark,-1,d(52));
+    View rule=new View(a);rule.setBackgroundColor(ACCENT);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(d(40),d(3));rp.setMargins(d(10),0,0,d(12));nav.addView(rule,rp);
+    for(int i:navOrder){Button b=a.button(tabs[i],()->go(i));b.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);b.setPadding(d(10),0,d(5),0);b.setSingleLine();b.setTextSize(16);b.setTypeface(null,Typeface.NORMAL);menu.put(i,b);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.setMargins(0,d(2),0,d(2));nav.addView(b,p);}
+    scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);feed=a.linear(1);feed.setPadding(d(22),d(14),d(22),d(20));scroll.addView(feed);
+    shell.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));
+    a.root.addView(layer,-1,-1);if(!a.getIntent().getBooleanExtra("live",false)){go(0);refreshSources(false);}
  }
  int d(int v){return a.dp(v);}
- void stop(){images.shutdownNow();jobs.shutdownNow();if(vod!=null)vod.close();}
- void live(){layer.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);a.rows.requestFocus();}
- void show(){if(a.playing)a.closePlayer();layer.setVisibility(View.VISIBLE);layer.bringToFront();go(0);}
+ void stop(){stopped=true;a.ui.removeCallbacks(refreshTask);images.shutdownNow();jobs.shutdownNow();indexer.shutdownNow();if(vod!=null)vod.close();}
+ void live(){layer.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);if(!a.getIntent().getBooleanExtra("live",false)){a.showUnifiedLive();refreshSources(false);}a.rows.requestFocus();}
+ void show(){if(a.playing)a.closePlayer();layer.setVisibility(View.VISIBLE);layer.bringToFront();go(0);refreshSources(false);}
  boolean visible(){return layer.getVisibility()==View.VISIBLE;}
  void go(int n){
     if(n==3){live();return;}
-    if(n==6){new AlertDialog.Builder(a).setTitle("Perfil local • A Cabo").setItems(new String[]{"Central de atualizações","Fontes e listas","Limpar progresso"},(x,i)->{
-      if(i==0)a.central();else if(i==1){live();a.section="lists";a.family="Todas";a.search.setText("");a.renderFamilies();a.renderPaths();}
-      else new AlertDialog.Builder(a).setMessage("Apagar o progresso salvo neste aparelho?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar",(v,w)->{for(String k:a.settings.getAll().keySet())if(k.startsWith("pos:")||k.startsWith("dur:"))a.settings.edit().remove(k).apply();go(page);}).show();
+    if(n==6){new AlertDialog.Builder(a).setTitle("Perfil").setItems(new String[]{"Central de atualizações","Atualizar catálogo e canais","Fontes e listas","Limpar progresso"},(x,i)->{
+      if(i==0)a.central();else if(i==1){a.availability.clear();refreshSources(true);Toast.makeText(a,"Atualizando as fontes…",0).show();}
+      else if(i==2){layer.setVisibility(View.GONE);a.home.setVisibility(View.VISIBLE);a.section="lists";a.family="Todas";a.search.setText("");a.renderFamilies();a.renderPaths();}
+      else new AlertDialog.Builder(a).setMessage("Apagar o progresso salvo neste aparelho?").setNegativeButton("Cancelar",null).setPositiveButton("Apagar",(v,w)->{for(String k:a.settings.getAll().keySet())if(k.startsWith("pos:")||k.startsWith("dur:")||k.startsWith("at:"))a.settings.edit().remove(k).apply();go(page);}).show();
     }).show();return;}
-    page=n;details=null;featured=null;feed.removeAllViews();scroll.scrollTo(0,0);
-    for(int i=1;i<nav.getChildCount();i++)((Button)nav.getChildAt(i)).setTextColor(i==n+1?ACCENT:WHITE);
-    nav.getChildAt(n+1).requestFocus();
-    if(n==5){
-      EditText e=new EditText(a);e.setSingleLine();e.setHint("Buscar título ou categoria");e.setText(query);e.setTextColor(WHITE);feed.addView(e,-1,d(48));
-      LinearLayout f=a.linear(0);feed.addView(f);for(int j=0;j<4;j++){int z=j;f.addView(a.button(new String[]{"Tudo","Ao vivo","Filmes","Séries"}[j],()->{filter=z;refresh();}));}
-      e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){} public void afterTextChanged(Editable e){} public void onTextChanged(CharSequence s,int x,int y,int z){query=s.toString().trim().toLowerCase(Locale.ROOT);refresh();}});
-    }else if(n!=4)hero();
+    page=n;details=null;featured=null;genre="Todos";gridView=null;gridCards=null;feed.removeAllViews();scroll.scrollTo(0,0);
+    for(Map.Entry<Integer,Button> b:menu.entrySet()){boolean active=b.getKey()==page;b.getValue().setTextColor(active?ACCENT:WHITE);b.getValue().setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);b.getValue().setBackground(a.focusBackground(active?0xff243440:0xff121722));}
+    menu.get(n).requestFocus();
+    if(n==0)hero();
+    else {
+      LinearLayout top=a.linear(0);top.setGravity(Gravity.CENTER_VERTICAL);feed.addView(top,-1,d(54));
+      TextView pageTitle=a.text(tabs[n],29,WHITE);pageTitle.setTypeface(null,1);top.addView(pageTitle,new LinearLayout.LayoutParams(0,-1,1));
+      if(n==1||n==2||n==7||n==8){Button categories=a.button("Gêneros",()->genrePicker());top.addView(categories,-2,d(40));Button sortBy=a.button("A–Z / recentes",()->{sort=sort.equals("A–Z")?"Recentes":"A–Z";refresh();});top.addView(sortBy,-2,d(40));}
+      if(n==5){
+        EditText e=new EditText(a);e.setSingleLine();e.setHint("Buscar título, gênero ou canal");e.setText(query);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setTextSize(19);e.setBackground(a.focusBackground(PANEL));e.setPadding(d(12),0,d(12),0);feed.addView(e,-1,d(48));
+        LinearLayout f=a.linear(0);feed.addView(f,-1,d(44));String[] labels={"Tudo","Ao vivo","Filmes","Séries","Animes","Doramas"};for(int j=0;j<labels.length;j++){int z=j;Button b=a.button(labels[j],()->{filter=z;refresh();});b.setTextSize(13);f.addView(b,new LinearLayout.LayoutParams(0,-1,1));}
+        e.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void afterTextChanged(Editable e){}public void onTextChanged(CharSequence s,int x,int y,int z){query=Unified.norm(s.toString());refresh();}});
+      }
+    }
+    summary=a.text("",14,MUTED);feed.addView(summary,-1,d(31));
     results=a.linear(1);feed.addView(results);
-    for(int i:order)if((n==0&&(i==13||i==14||i==1||i==8))||n==5||n==4||n==Catalog.kind(Catalog.PICKS[i])&&n!=0||hasSaved(i))fetch(i);refresh();
+    refresh();refreshSources(false);
  }
- boolean hasSaved(int i){for(String k:a.settings.getAll().keySet())if(k.startsWith("fav:"+i+".")||k.startsWith("pos:"+i+"."))return true;return false;}
- void fetch(int i){
-    if(data.containsKey(i)||!pending.add(i))return;
-    jobs.execute(()->{List<Item> items=new ArrayList<>();
-      try{String p=Catalog.PICKS[i];List<M3u.Channel> channels=a.catalog.load(p,false).channels;a.hub.apply(p,channels);
-        for(M3u.Channel c:channels)items.add(new Item(i,c));
-      }catch(Exception ignored){}
-      a.ui.post(()->{if(a.destroyed)return;pending.remove(i);if(!items.isEmpty())data.put(i,items);
-        if(details==null&&visible()&&vod==null){if(results.hasFocus()){results.postDelayed(this::refreshWhenIdle,800);return;}refresh();}
+ void refreshSources(boolean force){
+    if(stopped)return;if(force){loaded.clear();failed=0;}
+    for(int i:order)if(i<Catalog.PICKS.length)fetch(i,force);
+ }
+ void fetch(int i,boolean force){
+    if((!force&&loaded.contains(i))||!pending.add(i)||stopped)return;
+    jobs.execute(()->{
+      List<M3u.Channel> channels=null;try{String p=Catalog.PICKS[i];channels=a.catalog.load(p,force).channels;a.hub.apply(p,channels);}catch(Exception ignored){}
+      final List<M3u.Channel> got=channels;
+      if(stopped)return;
+      indexer.execute(()->{
+        if(got!=null)sources.put(i,new Unified.Source(i,Catalog.kind(Catalog.PICKS[i]),got));
+        List<Unified.Source> sorted=new ArrayList<>();for(int index:order){Unified.Source s=sources.get(index);if(s!=null)sorted.add(s);}
+        List<Item> merged=new ArrayList<>();for(Unified.Entry e:Unified.combine(sorted))merged.add(new Item(e));
+        migrate(merged);Map<String,List<Item>> mergedSeries=new LinkedHashMap<>();for(Item it:merged)if(it.kind()==Unified.SERIES)mergedSeries.computeIfAbsent(it.groupKey,k->new ArrayList<>()).add(it);
+        a.ui.post(()->{
+          if(a.destroyed||stopped)return;pending.remove(i);loaded.add(i);if(got==null)failed++;
+          items=merged;seriesIndex.clear();seriesIndex.putAll(mergedSeries);a.updateUnifiedLive(liveChannels());changed();
+        });
       });
     });
  }
- void refreshWhenIdle(){if(a.destroyed||details!=null||!visible()||vod!=null)return;if(results.hasFocus()){results.postDelayed(this::refreshWhenIdle,1500);return;}refresh();}
+ List<M3u.Channel> liveChannels(){List<M3u.Channel> ch=new ArrayList<>();for(Item i:items)if(i.kind()==0)ch.add(i.c);return ch;}
+ void migrate(List<Item> list){
+    Map<java.lang.String,?> old=a.settings.getAll();android.content.SharedPreferences.Editor ed=a.settings.edit();boolean dirty=false;
+    for(Item i:list){
+      for(String alias:i.legacy){
+        if(Boolean.TRUE.equals(old.get("fav:"+alias))&&!old.containsKey("fav:"+i.key)){ed.putBoolean("fav:"+i.key,true);dirty=true;}
+        if(!old.containsKey("pos:"+i.key)&&old.get("pos:"+alias) instanceof Long){ed.putLong("pos:"+i.key,(Long)old.get("pos:"+alias));Object dur=old.get("dur:"+alias),at=old.get("at:"+alias);if(dur instanceof Long)ed.putLong("dur:"+i.key,(Long)dur);if(at instanceof Long)ed.putLong("at:"+i.key,(Long)at);dirty=true;}
+      }
+    }
+    if(dirty)ed.apply();
+ }
+ final Runnable refreshTask=this::refreshIfReady;
+ void refreshIfReady(){if(!a.destroyed&&visible()&&vod==null&&details==null)refresh();}
+ void changed(){a.ui.removeCallbacks(refreshTask);a.ui.postDelayed(refreshTask,500);}
  void image(ImageView view,String url){
-    view.setImageDrawable(null);view.setTag(url);if(!url.startsWith("https://")||images.isShutdown())return;
+    view.setImageDrawable(null);view.setTag(url);if(url==null||(!url.startsWith("https://")&&!url.startsWith("http://"))||images.isShutdown())return;
     Bitmap hit=cache.get(url);if(hit!=null){view.setImageBitmap(hit);return;}
-    images.execute(()->{if(!url.equals(view.getTag()))return;
-      try{HttpURLConnection h=Catalog.connect(url);h.setConnectTimeout(4500);h.setReadTimeout(4500);byte[] b;
-        try{b=Catalog.read(h.getInputStream(),3000000);}finally{h.disconnect();}
+    images.execute(()->{if(!url.equals(view.getTag())||stopped)return;
+      try{HttpURLConnection h=Catalog.connect(url);h.setConnectTimeout(4000);h.setReadTimeout(4500);byte[] b;
+        try{b=Catalog.read(h.getInputStream(),2500000);}finally{h.disconnect();}
         BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(b,0,b.length,opt);
-        opt.inJustDecodeBounds=false;opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>780)opt.inSampleSize*=2;
-        Bitmap bit=BitmapFactory.decodeByteArray(b,0,b.length,opt);if(bit!=null){cache.put(url,bit);a.ui.post(()->{if(url.equals(view.getTag()))view.setImageBitmap(bit);});}
+        opt.inJustDecodeBounds=false;opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>720)opt.inSampleSize*=2;
+        Bitmap bit=BitmapFactory.decodeByteArray(b,0,b.length,opt);if(bit!=null){cache.put(url,bit);a.ui.post(()->{if(!stopped&&url.equals(view.getTag()))view.setImageBitmap(bit);});}
       }catch(Exception ignored){}
     });
  }
  void hero(){
-    FrameLayout frame=new FrameLayout(a);frame.setBackground(a.shape(0xff153949,0,14));frame.setClipToOutline(true);
-    feed.addView(frame,-1,d(202));art=new ImageView(a);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-    frame.addView(art,new FrameLayout.LayoutParams(a.getResources().getDisplayMetrics().widthPixels*3/5,-1,Gravity.RIGHT));
-    LinearLayout h=a.linear(1);h.setPadding(d(20),d(13),d(8),0);h.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff112337,0xf5112337,0x16112337}));frame.addView(h,-1,-1);
-    sub=a.text("A CABO",14,ACCENT);title=a.text("Carregando destaques…",26,WHITE);title.setTypeface(null,1);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
-    info=a.text("",15,WHITE);info.setMaxLines(2);h.addView(sub,-1,d(24));h.addView(title,-1,d(48));h.addView(info,-1,d(49));
-    LinearLayout acts=a.linear(0);h.addView(acts,-1,d(46));
-    acts.addView(a.button("▶  Assistir",()->play(featured)));
-    if(details==null)acts.addView(a.button("Mais informações",()->detail(featured)));
-    save=a.button("+ Minha Lista",()->{if(featured!=null){toggle(featured);update(featured);}});acts.addView(save);
+    FrameLayout frame=new FrameLayout(a);frame.setBackground(a.shape(0xff202b37,0,16));frame.setClipToOutline(true);
+    feed.addView(frame,-1,d(226));art=new ImageView(a);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    frame.addView(art,new FrameLayout.LayoutParams((int)(a.getResources().getDisplayMetrics().widthPixels*.51),-1,Gravity.RIGHT));
+    LinearLayout h=a.linear(1);h.setPadding(d(23),d(18),d(12),d(8));h.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff161b26,0xf2161b26,0x55161b26,0x00161b26}));frame.addView(h,-1,-1);
+    sub=a.text("A CABO",13,ACCENT);sub.setTypeface(null,1);title=a.text("Carregando catálogo…",32,WHITE);title.setTypeface(null,1);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+    info=a.text("",15,MUTED);info.setMaxLines(2);info.setEllipsize(TextUtils.TruncateAt.END);h.addView(sub,-1,d(24));h.addView(title,-1,d(72));h.addView(info,-1,d(49));
+    LinearLayout acts=a.linear(0);acts.setGravity(Gravity.CENTER_VERTICAL);h.addView(acts,-1,d(49));
+    Button watch=a.button("▶  Assistir",()->play(featured));watch.setBackground(a.focusBackground(0xff225c65));watch.setTextSize(17);acts.addView(watch,-2,d(44));
+    if(details==null)acts.addView(a.button("Detalhes",()->detail(featured)),-2,d(44));
+    save=a.button("+ Minha Lista",()->{if(featured!=null){toggle(featured);update(featured);}});acts.addView(save,-2,d(44));
  }
- boolean saved(Item i){return a.settings.getBoolean("fav:"+i.key,false);}
- void toggle(Item i){a.settings.edit().putBoolean("fav:"+i.key,!saved(i)).apply();Toast.makeText(a,saved(i)?"Salvo em Minha Lista":"Removido",0).show();}
- void update(Item i){featured=i;title.setText(i.c.name);sub.setText((i.kind()==0?"●  AO VIVO":i.kind()==1?"FILME":"SÉRIE")+"    /    "+Catalog.TITLES[i.index]);info.setText(i.c.group+"   "+i.c.year+"   "+i.c.rating+(i.c.synopsis.isEmpty()?"":"\n"+i.c.synopsis));save.setText(saved(i)?"✓ Minha Lista":"+ Minha Lista");image(art,i.c.logo);}
+ boolean saved(Item i){return a.settings.getBoolean("fav:"+i.key,false)||i.kind()==0&&a.isFavorite(i.c);}
+ void toggle(Item i){if(i.kind()==0){a.toggleFavorite(i.c);}else{boolean val=!a.settings.getBoolean("fav:"+i.key,false);android.content.SharedPreferences.Editor ed=a.settings.edit().putBoolean("fav:"+i.key,val);if(!val)for(String old:i.legacy)ed.remove("fav:"+old);ed.apply();Toast.makeText(a,val?"Salvo em Minha Lista":"Removido",0).show();}}
+ String tag(Item i){return i.kind()==0?"● AO VIVO":i.kind()==1?"FILME":i.facet.isEmpty()?"SÉRIE":i.facet.toUpperCase(Locale.ROOT);}
+ void update(Item i){featured=i;title.setText(i.label());sub.setText(tag(i));String meta=String.join("  •  ",nonempty(i.c.year,i.c.rating,i.c.group));info.setText(meta+(i.c.synopsis.isEmpty()?"":"\n"+i.c.synopsis));save.setText(saved(i)?"✓ Minha Lista":"+ Minha Lista");image(art,i.c.logo);}
+ List<String> nonempty(String... values){List<String> r=new ArrayList<>();for(String s:values)if(s!=null&&!s.trim().isEmpty()&&!s.equals("Outros"))r.add(s);return r;}
+ boolean available(Item i){return i.kind()!=0||!a.availability.hidden(i.c);}
+ List<Item> uniqueTitles(List<Item> src){LinkedHashMap<String,Item> seen=new LinkedHashMap<>();for(Item i:src)seen.putIfAbsent(i.kind()==2?"s:"+i.groupKey:i.key,i);return new ArrayList<>(seen.values());}
+ List<Item> byPage(int n){
+    List<Item> r=new ArrayList<>();for(Item i:items){if(!available(i))continue;
+      if(n==1&&i.kind()!=1||n==2&&(i.kind()!=2||!i.facet.isEmpty())||n==7&&!i.facet.equals("Animes")||n==8&&!i.facet.equals("Doramas"))continue;
+      if(n==4&&!saved(i))continue;
+      if(n==5){if(filter==1&&i.kind()!=0||filter==2&&i.kind()!=1||filter==3&&i.kind()!=2||filter==4&&!i.facet.equals("Animes")||filter==5&&!i.facet.equals("Doramas"))continue;if(!Unified.norm(i.c.name+" "+i.c.group+" "+i.facet).contains(query))continue;}
+      if((n==1||n==2||n==7||n==8)&&!genre.equals("Todos")&&!genre.equals(i.c.group))continue;r.add(i);
+    }r=uniqueTitles(r);
+    if(sort.equals("Recentes")&&n!=5)r.sort(Comparator.comparing((Item i)->i.c.year).reversed().thenComparing(i->Unified.norm(i.label())));
+    return r;
+ }
+ void genrePicker(){TreeSet<String> categories=new TreeSet<>();for(Item i:items)if(page==1&&i.kind()==1||page==2&&i.kind()==2&&i.facet.isEmpty()||page==7&&i.facet.equals("Animes")||page==8&&i.facet.equals("Doramas"))categories.add(i.c.group);ArrayList<String> choices=new ArrayList<>();choices.add("Todos");choices.addAll(categories);new AlertDialog.Builder(a).setTitle("Filtrar por gênero").setItems(choices.toArray(new String[0]),(x,n)->{genre=choices.get(n);refresh();}).show();}
  void refresh(){
-    results.removeAllViews();List<Item> all=new ArrayList<>(),resume=new ArrayList<>(),live=new ArrayList<>(),savedList=new ArrayList<>();
-    for(int i:order)for(Item it:data.getOrDefault(i,Collections.emptyList())){
-      if(page==1||page==2){if(it.kind()!=page)continue;}
-      if(page==5&&((filter!=0&&filter-1!=it.kind())||!(it.c.name+" "+it.c.group).toLowerCase(Locale.ROOT).contains(query)))continue;
-      if(saved(it)||it.kind()==0&&a.favorites.contains(a.channelKey(it.c)))savedList.add(it);
-      if(a.settings.getLong("pos:"+it.key,0)>0)resume.add(it);
-      if(it.kind()==0)live.add(it);else all.add(it);
-    }
-    if(page==4||page==5){if(page==4)all=savedList;else all.addAll(live);if(all.isEmpty())label("Nenhum título nesta seleção");else grid(all);return;}
-    if(!all.isEmpty()||!live.isEmpty()){if(featured==null)update(!all.isEmpty()?all.get(0):live.get(0));}else title.setText(pending.isEmpty()?"Escolha uma fonte em Perfil":"Carregando destaques…");
-    resume.sort((x,y)->Long.compare(a.settings.getLong("at:"+y.key,0),a.settings.getLong("at:"+x.key,0)));
-    row("Continuar assistindo",resume);row("Canais ao vivo agora",live);
-    if(!all.isEmpty()){
-      List<Item> dated=new ArrayList<>();for(Item x:all)if(x.c.year.matches("[0-9]{4}"))dated.add(x);
-      dated.sort((x,y)->y.c.year.compareTo(x.c.year));row("Lançamentos",dated);
-      String genre=resume.isEmpty()?all.get(0).c.group:resume.get(0).c.group;
-      Map<String,List<Item>> genres=new LinkedHashMap<>();
-      for(Item i:all)genres.computeIfAbsent(i.c.group,k->new ArrayList<>()).add(i);
-      row("Recomendados para você",genres.remove(genre));
-      for(int i:order)if(data.containsKey(i)&&Catalog.kind(Catalog.PICKS[i])>0&&(page==0||Catalog.kind(Catalog.PICKS[i])==page))row(Catalog.TITLES[i],data.get(i));
-      int count=0;for(String g:genres.keySet()){if(count++>=6)break;row(g,genres.get(g));}
-    }
+    if(results==null||details!=null)return;
+    List<Item> movies=byPage(1),series=byPage(2),anime=byPage(7),dorama=byPage(8); // full counts in default home
+    String state=pending.isEmpty()?(failed==0?"":"  •  "+failed+" fonte(s) indisponíveis"):"  •  Atualizando "+pending.size()+" fonte(s)…";
+    if(page!=0){List<Item> list=byPage(page);summary.setText(list.size()+" títulos"+(!genre.equals("Todos")?"  •  "+genre:"")+state);
+      if(gridCards!=null){gridCards.replace(list);return;}
+      results.removeAllViews();grid(list);return;}
+    summary.setText(movies.size()+" filmes  •  "+(series.size()+anime.size()+dorama.size())+" séries, animes e doramas"+state);
+    if(results.hasFocus()&&results.getChildCount()>0&&!pending.isEmpty())return; // don't steal D-pad focus during progressive loads.
+    String focus=focusedKey();int y=scroll.getScrollY();results.removeAllViews();
+    List<Item> resume=new ArrayList<>(),live=new ArrayList<>(),dated=new ArrayList<>();
+    for(Item i:items)if(available(i)){if(a.settings.getLong("pos:"+i.key,0)>0)resume.add(i);if(i.kind()==0)live.add(i);else if(!i.c.year.isEmpty())dated.add(i);}
+    if(featured==null||!available(featured)){Item next=!movies.isEmpty()?movies.get(0):!series.isEmpty()?series.get(0):!live.isEmpty()?live.get(0):null;if(next!=null)update(next);else title.setText(pending.isEmpty()?"Nenhum título disponível":"Carregando catálogo…");}
+    resume.sort((x,z)->Long.compare(a.settings.getLong("at:"+z.key,0),a.settings.getLong("at:"+x.key,0)));dated.sort((x,z)->z.c.year.compareTo(x.c.year));
+    row("Continuar assistindo",resume,false,0);row("Sua TV ao vivo",live,true,3);
+    row("Lançamentos",uniqueTitles(dated),false,1);row("Filmes",movies,false,1);row("Séries",series,false,2);row("Animes",anime,false,7);row("Doramas",dorama,false,8);row("Minha Lista",byPage(4),false,4);
+    if(items.isEmpty()&&pending.isEmpty())label("Não foi possível carregar o catálogo. Em Perfil, atualize as fontes.");
+    scroll.post(()->{if(page==0&&details==null){scroll.scrollTo(0,y);restoreFocus(results,focus);}});
  }
- void label(String s){TextView t=a.text(s,18,WHITE);t.setTypeface(null,1);results.addView(t,-1,d(42));}
+ String focusedKey(){View focus=a.getCurrentFocus();return focus!=null&&focus.getTag() instanceof Item?((Item)focus.getTag()).key:"";}
+ boolean restoreFocus(View v,String key){if(key.isEmpty())return false;if(v.getTag() instanceof Item&&((Item)v.getTag()).key.equals(key))return v.requestFocus();if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(restoreFocus(g.getChildAt(i),key))return true;}return false;}
+ void label(String s){TextView t=a.text(s,18,MUTED);t.setPadding(0,d(6),0,d(6));results.addView(t,-1,d(49));}
+ int columns(){int width=(int)(a.getResources().getDisplayMetrics().widthPixels/a.getResources().getDisplayMetrics().density)-196;return Math.max(2,Math.min(7,width/126));}
+ int gridHeight(){int height=(int)(a.getResources().getDisplayMetrics().heightPixels/a.getResources().getDisplayMetrics().density);return d(Math.max(135,height-(page==5?220:135)));}
  void grid(List<Item> list){
-    RecyclerView v=new RecyclerView(a);v.setLayoutManager(new GridLayoutManager(a,4));v.setAdapter(new Cards(list));results.addView(v,-1,Math.max(d(170),a.getResources().getDisplayMetrics().heightPixels-d(page==5?178:75)));
+    gridView=new RecyclerView(a);gridView.setLayoutManager(new GridLayoutManager(a,columns()));gridView.setClipToPadding(false);gridView.setPadding(d(3),d(3),d(5),d(3));gridView.setItemAnimator(null);
+    gridCards=new Cards(list,true,false,false);gridView.setAdapter(gridCards);results.addView(gridView,-1,gridHeight());
  }
- void row(String s,List<Item> list){
-    if(list==null||list.isEmpty())return;label(s);RecyclerView v=new RecyclerView(a);v.setLayoutManager(new LinearLayoutManager(a,0,false));v.setAdapter(new Cards(list));v.setClipToPadding(false);results.addView(v,-1,d(117));
+ void row(String s,List<Item> list,boolean wide,int target){
+    if(list==null||list.isEmpty())return;
+    LinearLayout h=a.linear(0);h.setGravity(Gravity.CENTER_VERTICAL);results.addView(h,-1,d(48));TextView t=a.text(s,22,WHITE);t.setTypeface(null,1);h.addView(t,new LinearLayout.LayoutParams(0,-1,1));
+    Button more=a.button("Ver tudo  ›",()->go(target));more.setTextSize(13);h.addView(more,-2,d(34));
+    RecyclerView v=new RecyclerView(a);v.setLayoutManager(new LinearLayoutManager(a,0,false));v.setAdapter(new Cards(list,false,wide,target==0&&details==null));v.setItemAnimator(null);v.setClipToPadding(false);v.setPadding(d(3),0,d(4),0);results.addView(v,-1,d(wide?122:200));
  }
  class Holder extends RecyclerView.ViewHolder{
     ImageView pic;TextView name,flag;ProgressBar bar;
-    Holder(FrameLayout f){super(f);f.setFocusable(true);f.setClickable(true);f.setClipToOutline(true);f.setElevation(d(3));
+    Holder(FrameLayout f){super(f);f.setFocusable(true);f.setClickable(true);f.setClipToOutline(true);
        pic=new ImageView(a);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);f.addView(pic,-1,-1);
-       name=a.text("",14,WHITE);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.BOTTOM);name.setPadding(d(8),0,d(8),d(7));name.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00000000,0xf008101e}));f.addView(name,-1,-1);
-       flag=a.text("",11,WHITE);f.addView(flag,new FrameLayout.LayoutParams(-2,d(20),Gravity.TOP));
-       bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);f.addView(bar,new FrameLayout.LayoutParams(-1,d(6),Gravity.BOTTOM));
-       f.setBackground(a.shape(CARD,0,10));f.setOnFocusChangeListener((v,on)->{float z=on?1.045f:1;v.animate().scaleX(z).scaleY(z).setDuration(130).start();f.setForeground(on?a.shape(0,ACCENT,10):null);name.setTextColor(on?ACCENT:WHITE);if(on&&details==null&&page<3&&f.getTag() instanceof Item)update((Item)f.getTag());});
+       name=a.text("",16,WHITE);name.setTypeface(null,1);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.BOTTOM);name.setPadding(d(8),0,d(8),d(10));name.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00111722,0x00111722,0xf0111722}));f.addView(name,-1,-1);
+       flag=a.text("",11,WHITE);flag.setPadding(d(5),0,d(5),0);f.addView(flag,new FrameLayout.LayoutParams(-2,d(22),Gravity.TOP|Gravity.LEFT));
+       bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));f.addView(bar,new FrameLayout.LayoutParams(-1,d(5),Gravity.BOTTOM));
+       f.setBackground(a.shape(CARD,0,10));f.setOnFocusChangeListener((v,on)->{float z=on?1.045f:1;v.animate().scaleX(z).scaleY(z).setDuration(120).start();f.setElevation(on?d(7):0);f.setForeground(on?a.shape(0,ACCENT,10):null);name.setTextColor(on?WHITE:0xffe3eaf0);if(on&&details==null&&page==0&&f.getTag() instanceof Item)update((Item)f.getTag());});
     }
  }
  class Cards extends RecyclerView.Adapter<Holder>{
-    List<Item> list;Cards(List<Item> l){list=l;}
+    List<Item> list;final boolean grid,wide,direct;
+    Cards(List<Item> l,boolean g,boolean w,boolean direct){list=l;grid=g;wide=w;this.direct=direct;setHasStableIds(true);}
+    void replace(List<Item> l){list=l;notifyDataSetChanged();}
+    public long getItemId(int pos){return java.util.UUID.fromString(list.get(pos).key.substring(2)).getMostSignificantBits();}
     public int getItemCount(){return list.size();}
-    public Holder onCreateViewHolder(ViewGroup parent,int type){FrameLayout f=new FrameLayout(a);RecyclerView.LayoutParams p=new RecyclerView.LayoutParams(type==1?-1:d(184),d(104));p.setMargins(d(5),d(5),d(5),d(5));f.setLayoutParams(p);return new Holder(f);}
-    public int getItemViewType(int p){return (page==4||page==5)&&details==null?1:0;}
-    public void onBindViewHolder(Holder h,int pos){Item i=list.get(pos);h.itemView.setTag(i);h.name.setText(i.c.name);image(h.pic,i.c.logo);
-      h.flag.setText(i.kind()==0?" ● AO VIVO ":saved(i)?" ✓ ":"");h.flag.setBackgroundColor(i.kind()==0?0xffb42645:0xff165f65);
-      long total=a.settings.getLong("dur:"+i.key,0),elapsed=a.settings.getLong("pos:"+i.key,0);
-      h.bar.setVisibility(total>0&&elapsed>0?View.VISIBLE:View.GONE);h.bar.setProgress((int)(100*elapsed/Math.max(1,total)));
-      h.itemView.setOnClickListener(v->{if(i.kind()==0||details!=null&&i.series().equals(details.series()))play(i);else detail(i);});
-      h.itemView.setOnLongClickListener(v->{toggle(i);if(page==4&&details==null)refresh();else notifyItemChanged(pos);return true;});
+    public Holder onCreateViewHolder(ViewGroup parent,int type){FrameLayout f=new FrameLayout(a);RecyclerView.LayoutParams p=new RecyclerView.LayoutParams(grid?-1:d(wide?190:129),d(wide?110:187));p.setMargins(d(5),d(5),d(5),d(5));f.setLayoutParams(p);return new Holder(f);}
+    public void onBindViewHolder(Holder h,int pos){Item i=list.get(pos);h.itemView.setTag(i);h.name.setText(details!=null&&i.groupKey.equals(details.groupKey)?i.c.name:i.label());h.pic.setScaleType(i.kind()==0?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);image(h.pic,i.c.logo);
+      h.flag.setText(i.kind()==0?" AO VIVO ":saved(i)?" ✓ ":"");h.flag.setVisibility(i.kind()==0||saved(i)?View.VISIBLE:View.GONE);h.flag.setBackground(a.shape(i.kind()==0?0xffb32942:0xff225c65,0,4));
+      long total=a.settings.getLong("dur:"+i.key,0),elapsed=a.settings.getLong("pos:"+i.key,0);h.bar.setVisibility(total>0&&elapsed>0?View.VISIBLE:View.GONE);h.bar.setProgress((int)Math.min(100,100*elapsed/Math.max(1,total)));
+      h.itemView.setOnClickListener(v->{if(direct||i.kind()==0||details!=null&&i.groupKey.equals(details.groupKey))play(i);else detail(i);});
+      h.itemView.setOnLongClickListener(v->{toggle(i);changed();int p=h.getBindingAdapterPosition();if(p!=RecyclerView.NO_POSITION)notifyItemChanged(p);return true;});
     }
+    @Override public void onViewRecycled(Holder h){h.pic.setTag(null);h.pic.setImageDrawable(null);super.onViewRecycled(h);}
  }
- List<Item> episodes(Item i){List<Item> ep=new ArrayList<>();if(i.kind()==2)for(Item x:data.get(i.index))if(x.series().equalsIgnoreCase(i.series()))ep.add(x);return ep;}
+ List<Item> episodes(Item i){return i.kind()==2?new ArrayList<>(seriesIndex.getOrDefault(i.groupKey,Collections.singletonList(i))):Collections.emptyList();}
  void detail(Item i){
-    if(i==null)return;details=i;feed.removeAllViews();hero();update(i);results=a.linear(1);feed.addView(results);
-    row("Episódios",episodes(i));List<Item> similar=new ArrayList<>();for(Item x:data.get(i.index))if(x.c.group.equals(i.c.group)&&!x.series().equals(i.series()))similar.add(x);row("Conteúdos semelhantes",similar);scroll.scrollTo(0,0);save.requestFocus();
+    if(i==null)return;details=i;gridView=null;gridCards=null;feed.removeAllViews();hero();update(i);summary=a.text("",14,MUTED);feed.addView(summary,-1,d(34));results=a.linear(1);feed.addView(results);
+    List<Item> ep=episodes(i);if(i.kind()==2){summary.setText(ep.size()+" episódios disponíveis");row("Episódios",ep,true,page);}List<Item> similar=new ArrayList<>();for(Item x:items)if(x.kind()==i.kind()&&x.c.group.equals(i.c.group)&&!x.groupKey.equals(i.groupKey)&&available(x))similar.add(x);row("Você também pode gostar",uniqueTitles(similar),false,page);scroll.scrollTo(0,0);save.requestFocus();
  }
  void play(Item i){
-    if(i==null)return;
-    if(i.kind()==0){live();a.generation++;a.selectedPath=Catalog.PICKS[i.index];a.catalog.lastPath(a.selectedPath);a.section="channels";a.group="Todos";a.favoriteMode=false;a.search.setText("");a.all=new ArrayList<>();for(Item x:data.get(i.index))a.all.add(x.c);a.renderGroups();a.renderChannels();int n=a.visible.indexOf(i.c);a.rows.setSelection(n);a.openPlayer(n);a.expand(true);}
-    else{vod=new Vod(this);vod.start(i);}
+    if(i==null||!available(i))return;
+    if(i.kind()==0){live();a.section="channels";a.group="Todos";a.favoriteMode=false;a.search.setText("");a.renderGroups();a.renderChannels();int n=-1;for(int p=0;p<a.visible.size();p++)if(Unified.liveKey(a.visible.get(p)).equals(Unified.liveKey(i.c))){n=p;break;}if(n>=0){a.rows.setSelection(n);a.openPlayer(n);a.expand(true);}}
+    else{if(a.playing)a.closePlayer();vod=new Vod(this);vod.start(i);}
  }
 }

@@ -11,7 +11,7 @@ import java.security.MessageDigest;
 import org.json.*;
 
 final class Hub {
- static String base(String repo){return "https://raw.githubusercontent.com/"+repo+"/a-cabo/";}
+ static String base(String repo){return "https://raw.githubusercontent.com/"+repo+"/a-cabo-2/";}
  static final String EMPTY="{\"revision\":0,\"changes\":[]}";
  final Context context;
  final SharedPreferences prefs;
@@ -116,3 +116,4 @@ final class Hub {
     }catch(Exception e){android.widget.Toast.makeText(a,"Instalador indisponível. Use o Downloader.",1).show();}
  }
 }
+

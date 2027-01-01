@@ -28,8 +28,9 @@ jobs:
       - name: Unit test M3U parser
         run: |
           mkdir -p /tmp/acabo-test
-          javac -d /tmp/acabo-test A-Cabo/app/src/main/java/com/acabo/tv/M3u.java A-Cabo/tests/M3uTest.java
+          javac -d /tmp/acabo-test A-Cabo/app/src/main/java/com/acabo/tv/M3u.java A-Cabo/app/src/main/java/com/acabo/tv/Unified.java A-Cabo/tests/M3uTest.java A-Cabo/tests/UnifiedTest.java
           java -cp /tmp/acabo-test M3uTest
+          java -cp /tmp/acabo-test com.acabo.tv.UnifiedTest
       - name: Build APK
         working-directory: A-Cabo
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
@@ -83,7 +84,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,3 +107,4 @@ jobs:
             sleep 12
             adb shell dumpsys activity activities | grep "mResumedActivity.*com.acabo.tv"
             adb logcat -b crash -d
+            bash A-Cabo/tests/catalog-ui.sh

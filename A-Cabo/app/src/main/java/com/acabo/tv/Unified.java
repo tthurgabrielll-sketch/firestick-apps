@@ -1,0 +1,107 @@
+package com.acabo.tv;
+
+import java.text.Normalizer;
+import java.util.*;
+import java.util.regex.*;
+
+// Pure catalog rules. A single entry may have several independently usable streams.
+final class Unified {
+    static final int LIVE=0, FILM=1, SERIES=2;
+    static final Pattern EPISODE=Pattern.compile("(?i)(?:\\b[ST]\\s*(\\d{1,3})\\s*[EX]\\s*(\\d{1,4})|\\b(\\d{1,3})\\s*x\\s*(\\d{1,4})|\\btemporada\\s*(\\d{1,3})\\s*[-: ]*epis[oó]dio\\s*(\\d{1,4})|\\b(?:epis[oó]dio|ep\\.?)\\s*(\\d{1,4}))");
+    static final Pattern QUALITY=Pattern.compile("(?i)(?:(?:\\s*[-|]\\s*|\\s+|\\s*\\[|\\s*\\()(?:FHD|UHD|FULL HD|HD|SD|4K|8K|2160p|1080p|720p|480p|HEVC|H[.]?265|H[.]?264|DUBLADO|LEGENDADO|DUAL AUDIO)(?:\\s*[\\]\\)])?)+\\s*$");
+    static String norm(String s){return Normalizer.normalize(s==null?"":s,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+"," ").trim().replaceAll(" +"," ");}
+    static String clean(String s){String last;do{last=s;s=QUALITY.matcher(s).replaceFirst("").trim();}while(!last.equals(s));return s.replaceFirst("(?i)^\\s*(?:\\[?(?:FILME|MOVIE|S[ÉE]RIE|SERIES|ANIME|DORAMA)\\]?\\s*[:|–-]\\s*)","").trim();}
+    static String regionName(M3u.Channel c){return norm(c.name+" "+c.id);}
+    static String preferred(M3u.Channel c){
+        String n=regionName(c), compact=n.replace(" ","");
+        if(n.contains("globo")&&!n.contains("globonews")&&!n.contains("globo news")&&!n.contains("gloob")&&!n.contains("globoplay")){
+            if(n.matches(".*\\b(?:sp|sao paulo|paulista)\\b.*")||compact.contains("globosp")||compact.contains("globosaopaulo"))return "globo sp";
+            if(n.matches(".*\\b(?:rj|rio de janeiro|rio)\\b.*")||compact.contains("globorj")||compact.contains("globorio"))return "globo rj";
+            if(n.matches(".*\\b(?:mg|minas|belo horizonte|bh)\\b.*")||compact.contains("globomg")||compact.contains("globominas")||compact.contains("globobh"))return "globo mg";
+        }
+        Matcher m=Pattern.compile("spor(?:t\\s*)?tv\\s*(\\d{1,2})?").matcher(n);
+        if(m.find()&&!n.contains("portugal"))return "sportv "+(m.group(1)==null?"1":m.group(1));
+        String label=norm(clean(c.name));
+        if(label.matches("(?:sbt|sbt nacional|sbt network|sbt sp|sbt sao paulo|sbt hd|sbt fhd)"))return "sbt";
+        if(label.matches("(?:band|band nacional|band sp|band sao paulo|rede bandeirantes|bandeirantes)"))return "band";
+        if(label.startsWith("premiere")&&!label.contains("filme")){
+            Matcher p=Pattern.compile("premiere\\s*(?:clubes|fc)?\\s*(\\d{1,2})?").matcher(label);if(p.find())return "premiere "+(p.group(1)==null?"1":p.group(1));
+        }
+        if(label.matches("combate(?: hd| fhd| 1)?"))return "combate";
+        return "";
+    }
+    static int priority(M3u.Channel c){
+        String p=preferred(c);if(p.equals("globo sp"))return 0;if(p.equals("globo rj"))return 1;if(p.equals("globo mg"))return 2;
+        if(p.startsWith("sportv "))return 10+number(p,1);if(p.equals("sbt"))return 40;if(p.equals("band"))return 41;
+        if(p.startsWith("premiere "))return 50+number(p,1);if(p.equals("combate"))return 85;return 1000;
+    }
+    static int number(String s,int fallback){try{Matcher m=Pattern.compile("\\d+").matcher(s);return m.find()?Integer.parseInt(m.group()):fallback;}catch(Exception e){return fallback;}}
+    static String liveKey(M3u.Channel c){
+        String p=preferred(c);if(!p.isEmpty())return "live:"+p;
+        String n=norm(clean(c.name));return "live:"+(n.isEmpty()?norm(c.id):n);
+    }
+    static String liveName(M3u.Channel c){String p=preferred(c);switch(p){case "globo sp":return "Globo SP";case "globo rj":return "Globo RJ";case "globo mg":return "Globo MG";case "sbt":return "SBT";case "band":return "Band";case "combate":return "Combate";default:if(p.startsWith("sportv "))return "SporTV "+p.substring(7);if(p.startsWith("premiere "))return "Premiere "+p.substring(9);return clean(c.name);}}
+    static int kind(M3u.Channel c,int hint){
+        String g=norm(c.group); 
+        if(EPISODE.matcher(c.name).find())return SERIES;
+        if(!preferred(c).isEmpty()||g.matches(".*\\b(?:canais|channels|ao vivo|live tv|noticias|news|esportes|sports|tv aberta|regional|religioso)\\b.*"))return LIVE;
+        boolean series=g.matches(".*\\b(?:series|serie|seriados|tv shows|anime|animes|dorama|doramas|novelas|temporadas)\\b.*"), film=g.matches(".*\\b(?:filme|filmes|movies|vod|cinema|acervo)\\b.*");
+        if(hint==LIVE){
+            // Genres such as "Filmes e Séries" in linear IPTV are not VOD by themselves.
+            boolean direct=false,episodic=false;for(M3u.Stream stream:c.streams){
+                String url=stream.url.toLowerCase(Locale.ROOT).split("[?#]",2)[0];
+                if(url.contains("/series/")||url.contains("/serie/"))episodic=true;
+                if(url.matches(".*\\.(?:mp4|mkv|avi|mov|webm|m4v)$")||url.contains("/movie/")||url.contains("/vod/"))direct=true;
+            }
+            if(episodic)return SERIES;if(direct||g.matches(".*\\bvod\\b.*"))return series&&!film?SERIES:FILM;
+            return LIVE;
+        }
+        if(series&&!film)return SERIES;if(film&&!series)return FILM;
+        return hint;
+    }
+    static String facet(M3u.Channel c,int source){String g=norm(c.group+" "+c.name);if(g.matches(".*\\b(?:anime|animes)\\b.*"))return "Animes";if(source==12||g.matches(".*\\b(?:dorama|doramas|k drama|kdrama|cdrama)\\b.*"))return "Doramas";return "";}
+    static String seriesTitle(M3u.Channel c){String s=clean(c.name);Matcher m=EPISODE.matcher(s);if(m.find()){String title=s.substring(0,m.start()).replaceAll("[\\s:|–-]+$","").trim();if(!title.isEmpty())return title;}return s;}
+    static int[] episode(M3u.Channel c){Matcher m=EPISODE.matcher(c.name);if(!m.find())return new int[]{0,0};for(int i=1;i<=5;i+=2)if(m.group(i)!=null)return new int[]{Integer.parseInt(m.group(i)),Integer.parseInt(m.group(i+1))};return new int[]{1,Integer.parseInt(m.group(7))};}
+    static String year(M3u.Channel c){if(c.year.matches("(?:19|20)\\d{2}"))return c.year;Matcher m=Pattern.compile("\\(((?:19|20)\\d{2})\\)\\s*$").matcher(clean(c.name));return m.find()?m.group(1):"";}
+    static String titleKey(String title){return norm(title.replaceFirst("\\s*\\((?:19|20)\\d{2}\\)\\s*$",""));}
+    static String seriesKey(M3u.Channel c){return titleKey(seriesTitle(c));}
+    static String contentKey(M3u.Channel c,int kind){if(kind==LIVE)return liveKey(c);if(kind==FILM)return "film:"+titleKey(clean(c.name))+":"+year(c);int[] ep=episode(c);return "series:"+seriesKey(c)+":"+ep[0]+":"+ep[1]+(ep[1]==0?":"+norm(clean(c.name)):"");}
+    static String uuid(String s){return UUID.nameUUIDFromBytes(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
+    static String legacyKey(int i,M3u.Channel c){return i+"."+uuid(c.name+"|"+c.id);}
+    static class Entry {
+        final int index,kind,rank; final String sortName; final String key,groupKey; String facet; M3u.Channel channel;
+        final LinkedHashSet<String> legacy=new LinkedHashSet<>();
+        Entry(int i,int k,M3u.Channel c,String id){index=i;kind=k;rank=k==LIVE?priority(c):1000;sortName=norm(clean(c.name));key="u."+uuid(id);groupKey=k==SERIES?seriesKey(c):key;facet=facet(c,i);channel=copy(c,k);legacy.add(legacyKey(i,c));}
+    }
+    static M3u.Channel copy(M3u.Channel c,int k){
+        M3u.Channel r=new M3u.Channel(c.id,k==LIVE?liveName(c):clean(c.name),c.group,c.logo);
+        r.synopsis=c.synopsis;r.year=year(c);r.rating=c.rating;r.streams.addAll(c.streams);return r;
+    }
+    static void merge(Entry e,M3u.Channel src,int index){
+        e.legacy.add(legacyKey(index,src)); if(e.facet.isEmpty())e.facet=facet(src,index); M3u.Channel c=e.channel;
+        if(c.logo.isEmpty()&&!src.logo.isEmpty()){M3u.Channel replacement=new M3u.Channel(c.id,c.name,c.group,src.logo);replacement.synopsis=c.synopsis;replacement.year=c.year;replacement.rating=c.rating;replacement.streams.addAll(c.streams);e.channel=c=replacement;}
+        if(c.synopsis.isEmpty())c.synopsis=src.synopsis;if(c.year.isEmpty())c.year=year(src);if(c.rating.isEmpty())c.rating=src.rating;
+        for(M3u.Stream s:src.streams){boolean exists=false;for(M3u.Stream x:c.streams)if(x.url.equals(s.url)&&x.headers.equals(s.headers)){exists=true;break;}if(!exists)c.streams.add(s);}
+    }
+    static final class Source {
+        final int index,hint;final List<M3u.Channel> channels;Source(int index,int hint,List<M3u.Channel> list){this.index=index;this.hint=hint;channels=list;}
+    }
+    static List<Entry> combine(Collection<Source> sources){
+        LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
+        Map<String,Set<String>> filmYears=new HashMap<>();
+        for(Source source:sources)for(M3u.Channel c:source.channels)if(kind(c,source.hint)==FILM&&!year(c).isEmpty())filmYears.computeIfAbsent(titleKey(clean(c.name)),k->new HashSet<>()).add(year(c));
+        for(Source source:sources)for(M3u.Channel c:source.channels){if(c.streams.isEmpty())continue;int kind=kind(c,source.hint);String key=contentKey(c,kind);if(kind==FILM&&year(c).isEmpty()){Set<String> years=filmYears.get(titleKey(clean(c.name)));if(years!=null&&years.size()==1)key="film:"+titleKey(clean(c.name))+":"+years.iterator().next();}if(key.isEmpty())continue;
+            Entry existing=entries.get(key);
+            
+            
+            if(existing==null)entries.put(key,new Entry(source.index,kind,c,key));else merge(existing,c,source.index);
+        }
+        ArrayList<Entry> res=new ArrayList<>(entries.values());res.sort((a,b)->{
+            int k=Integer.compare(a.kind,b.kind);if(k!=0)return k;
+            if(a.kind==LIVE){k=Integer.compare(a.rank,b.rank);if(k!=0)return k;}
+            if(a.kind==SERIES){k=a.groupKey.compareTo(b.groupKey);if(k!=0)return k;int[] ae=episode(a.channel),be=episode(b.channel);k=Integer.compare(ae[0],be[0]);if(k!=0)return k;k=Integer.compare(ae[1],be[1]);if(k!=0)return k;}
+            return a.sortName.compareTo(b.sortName);
+        });return res;
+    }
+    static List<M3u.Channel> liveChannels(List<Entry> all){List<M3u.Channel> res=new ArrayList<>();for(Entry entry:all)if(entry.kind==LIVE)res.add(entry.channel);return res;}
+}
