@@ -1,4 +1,4 @@
-import http.server, threading, subprocess, time, pathlib, json, os, re, xml.etree.ElementTree as ET
+import struct, http.server, threading, subprocess, time, pathlib, json, os, re, xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 
 OUT=pathlib.Path("audit-results"); OUT.mkdir(exist_ok=True)
@@ -20,6 +20,44 @@ function fullEvent(){hit((document.fullscreenElement||document.webkitFullscreenE
 b.onclick=()=>{hit('user-click');b.style.display='none';v.play().then(()=>hit('play-resolved')).catch(()=>hit('play-rejected'));try{if(v.requestFullscreen)v.requestFullscreen().catch(()=>hit('fullscreen-rejected'));else if(v.webkitRequestFullscreen)v.webkitRequestFullscreen();else if(v.webkitRequestFullScreen)v.webkitRequestFullScreen();}catch(e){hit('fullscreen-exception');}};
 hit('player-ready');
 </script>"""
+# A cropped, transformed ancestor and a 4:3 player with a 16:9 clip.
+inline="""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#111}main{transform:translateZ(0);overflow:hidden;width:45vw;height:60vh;margin:20vh auto;position:relative}
+video,iframe{display:block;width:100%;height:100%;border:0;object-fit:cover}</style>
+<main><video id=v src=/clip.mp4 playsinline preload=auto loop></video></main>
+<script>
+const hit=s=>fetch('/event/'+s,{cache:'no-store'}).catch(()=>{});
+const v0=document.querySelector('video,iframe'),frame=v0.tagName==='IFRAME',kind=frame?'embed':'inline';
+let wasOpen=false,progress=false;
+if(!frame){
+ v0.onclick=()=>{if(v0.paused)v0.play().catch(()=>hit('inline-play-failed'));};
+ v0.addEventListener('timeupdate',()=>{
+   if(!progress&&v0.currentTime>0.3){progress=true;hit('inline-progress');hit(getComputedStyle(v0).objectFit==='contain'?'inline-contain':'inline-crop');}
+ });
+}
+let sent=false;
+const timer=setInterval(()=>{
+ if(!sent&&typeof window.__internetVideo==='function'){hit(kind+'-ready');sent=true;}
+ const open=document.documentElement.hasAttribute('data-internet-tv-open');
+ if(open===wasOpen)return;
+ const r=v0.getBoundingClientRect();
+ if(open){
+   if(Math.abs(r.width-innerWidth)<3&&Math.abs(r.height-innerHeight)<3&&Math.abs(r.left)<2&&Math.abs(r.top)<2){
+     wasOpen=true;hit(kind+'-full');
+     if(!frame&&v0===document.querySelector('video')&&getComputedStyle(v0).objectFit==='contain'&&!v0.paused)hit('original-playing');
+   }
+ }else{
+   if(r.width<innerWidth*.7&&r.height<innerHeight*.7&&getComputedStyle(document.querySelector('main')).transform!=='none')hit(kind+'-restored');
+   clearInterval(timer);
+ }
+},100);
+</script>"""
+embed=inline.replace('<video id=v src=/clip.mp4 playsinline preload=auto loop></video>','<iframe src="http://127.0.0.1:8765/inside"></iframe>')
+inside="""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;background:#111}video{width:100vw;height:100vh;object-fit:contain}</style>
+<video id=v playsinline loop preload=auto src=/clip.mp4></video><script>
+v.onclick=()=>v.play();v.addEventListener('playing',()=>fetch('/event/inner-playing'));
+</script>"""
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p=urlsplit(self.path).path
@@ -37,7 +75,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:self.wfile.write(payload)
             except (BrokenPipeError,ConnectionResetError):pass
             return
-        data=(fixture if p=="/fixture" else player if p=="/player" else "OK").encode()
+        data={"/fixture":fixture,"/player":player,"/inline":inline,"/embed":embed,"/inside":inside}.get(p,"OK").encode()
         self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(data)));self.end_headers()
         try:self.wfile.write(data)
         except (BrokenPipeError,ConnectionResetError):pass
@@ -53,6 +91,20 @@ def wait_event(event,secs):
             if event in events:return True
         time.sleep(.5)
     return False
+def picture(name):
+    # Android API 30 screencap header, RGBA/RGBX/BGRA. Look for the colored test pattern, not the pointer.
+    for attempt in range(4):
+        raw=subprocess.run(["adb","exec-out","screencap"],capture_output=True,timeout=15,check=True).stdout
+        w,h,fmt=struct.unpack_from("<III",raw)
+        offset=len(raw)-w*h*4
+        if fmt not in (1,2,5) or offset not in (12,16):
+            raise RuntimeError("Unexpected frame format "+str((w,h,fmt,offset)))
+        samples=[raw[i:i+3] for i in range(offset,len(raw),4*23)]
+        ratio=sum(max(px)-min(px)>42 and max(px)>95 for px in samples)/len(samples)
+        report[name+"_color_ratio"]=round(ratio,3)
+        if ratio>.20:return True
+        time.sleep(.4)
+    return False
 def snap(name):
     with (OUT/(name+".png")).open("wb") as f:subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=False,timeout=15)
     adb("shell","uiautomator","dump","/sdcard/"+name+".xml",check=False)
@@ -64,7 +116,7 @@ adb("shell","wm","size","1280x720",check=False);adb("shell","wm","density","160"
 adb("shell","input","keyevent","82",check=False)
 # Only the disposable emulator: acknowledge the system first-use immersive tutorial.
 adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed",check=False)
-adb("install","-r",os.environ.get("AUDIT_APK","Internet-105.apk"))
+adb("install","-r",os.environ.get("AUDIT_APK","Internet-106.apk"))
 report={}
 try:
     open_url(base+"/fixture")
@@ -91,8 +143,26 @@ try:
     report["dpad_click"]=wait_event("/event/user-click",5)
     report["playback_progress"]=wait_event("/event/video-progress",15)
     report["fullscreen_entered"]=wait_event("/event/fullscreen-enter",3)
+    report["native_picture"]=picture("native")
     snap("player")
-    adb("shell","input","keyevent","4",check=False);time.sleep(1)
+    adb("shell","input","keyevent","4",check=False)
+    report["native_exit"]=wait_event("/event/fullscreen-exit",5)
+    for kind in ("inline","embed"):
+        open_url(base+"/"+kind)
+        report[kind+"_loaded"]=wait_event("/event/"+kind+"-ready",15)
+        if kind=="embed":report["frame_loaded"]=wait_event("/inside",8)
+        time.sleep(1)
+        adb("shell","input","keyevent","23")
+        report[kind+"_played"]=wait_event("/event/"+("inner-playing" if kind=="embed" else "inline-progress"),10)
+        if kind=="inline":report["inline_not_cropped"]=wait_event("/event/inline-contain",3)
+        time.sleep(.55)
+        adb("shell","input","keyevent","23","23")
+        report[kind+"_full"]=wait_event("/event/"+kind+"-full",6)
+        if kind=="inline":report["same_player"]=wait_event("/event/original-playing",3)
+        report[kind+"_picture"]=picture(kind)
+        snap(kind)
+        adb("shell","input","keyevent","4")
+        report[kind+"_restored"]=wait_event("/event/"+kind+"-restored",5)
     if os.environ.get("OFFLINE_ONLY")=="1":
         pass
     else:
@@ -110,4 +180,6 @@ finally:
     print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)
 
 required=["fixture_loaded","cosmetic_ad_hidden","legitimate_player_container_visible","popup_attempt_blocked","automatic_redirect_blocked","player_loaded","dpad_click","playback_progress","fullscreen_entered"]
+required+=["native_picture","native_exit","inline_not_cropped","same_player","frame_loaded"]
+required+=[kind+"_"+k for kind in ("inline","embed") for k in ("loaded","played","full","picture","restored")]
 if not all(report.get(k) is True for k in required):raise SystemExit("Device audit failed: "+str([k for k in required if not report.get(k)]))

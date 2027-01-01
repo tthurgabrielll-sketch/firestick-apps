@@ -21,17 +21,14 @@ final class FilterStore {
         for(int i=0;i<SOURCES.length;i++){File f=new File(dir,i+".txt");try(BufferedReader r=new BufferedReader(new FileReader(f))){next.read(r);}catch(IOException ignored){}}
         return next;
     }
-    private void loadCached(File dir){
-        FilterEngine next=new FilterEngine();
-        try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getAssets().open("seed_filters.txt"),"UTF-8"))){next.read(r);}catch(IOException ignored){}
-        for(int i=0;i<SOURCES.length;i++){File f=new File(dir,i+".txt");try(BufferedReader r=new BufferedReader(new FileReader(f))){next.read(r);}catch(IOException ignored){}}
-        current=next;
-    }
+    private boolean loaded;
     void refresh(boolean force,Runnable done){
         if(worker.isShutdown())return;
         worker.execute(()->{
             File dir=new File(c.getFilesDir(),"filters");dir.mkdirs();
-            loadCached(dir);if(done!=null)done.run();
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            if(!loaded){current=diskRules(c);loaded=true;}
+            boolean changed=false;
             for(int i=0;i<SOURCES.length;i++){
                 File f=new File(dir,i+".txt");
                 if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<86400000L)continue;
@@ -46,9 +43,10 @@ final class FilterStore {
                     }
                     try(BufferedReader r=new BufferedReader(new FileReader(temp))){String first=r.readLine();if(first==null||!first.startsWith("[Adblock"))throw new IOException("lista inválida");}
                     if(!temp.renameTo(f))throw new IOException("falha de gravação");
+                    changed=true;
                 }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();temp.delete();}
             }
-            loadCached(dir);
+            if(changed)current=diskRules(c);
             if(done!=null)done.run();
         });
     }

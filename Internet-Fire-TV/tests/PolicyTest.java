@@ -68,6 +68,25 @@ public class PolicyTest {
         ok(!Urls.requiresExternalConfirmation("https://www.google.com/search","https://example.org/page"));
         ok(!Urls.requiresExternalConfirmation("https://youtube.com/watch","https://accounts.google.com/"));
         ok(Urls.requiresExternalConfirmation("https://youtube.com/watch","https://fake-login.example/"));
+        ok(Urls.allowsSiteAds("site.test","https://SITE.test/movie"));
+        ok(!Urls.allowsSiteAds("site.test","https://site.test.evil.com/movie"));
+        ok(!Urls.allowsSiteAds("site.test","https://sub.site.test/"));
+        ok(!Urls.allowsSiteAds("",""));
+        ok(Urls.host("https://WWW.SITE.TEST./v").equals("www.site.test"));
+        FilterEngine seed=new FilterEngine();
+        try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.FileReader("app/src/main/assets/seed_filters.txt"))){seed.read(in);}
+        catch(java.io.IOException e){throw new AssertionError(e);}
+        for(String h:new String[]{"www.youtube.com","m.youtube.com","www.youtube-nocookie.com","youtubei.googleapis.com"}){
+            String u="https://"+h+"/youtubei/v1/";
+            ok(seed.blocks(u+"ad_break?x=1","https://www.youtube.com"));
+            ok(seed.blocks(u+"get_midroll_info","https://www.youtube.com"));
+            ok(!seed.blocks(u+"player?x=1","https://www.youtube.com"));
+            ok(!seed.blocks(u+"next","https://www.youtube.com"));
+            ok(!seed.blocks(u+"ad_breakfast","https://www.youtube.com"));
+        }
+        ok(!seed.blocks("https://r1.googlevideo.com/videoplayback?range=0-20","https://www.youtube.com"));
+        ok(!seed.blocks("https://youtube.com/api/timedtext?lang=pt","https://www.youtube.com"));
+        ok(!seed.blocks("https://movie.test/youtubei/v1/ad_break","https://www.youtube.com"));
         System.out.println("PASS: "+checks+" testes de política");
     }
 }

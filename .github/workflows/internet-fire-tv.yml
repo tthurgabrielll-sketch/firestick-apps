@@ -25,6 +25,7 @@ jobs:
           javac -d /tmp/internet-tests app/src/main/java/com/firetv/internet/{Urls,FilterEngine,DnsPacket,BookmarkOrder}.java tests/PolicyTest.java
           java -cp /tmp/internet-tests com.firetv.internet.PolicyTest
           node --check app/src/main/assets/shield.js
+          node --check app/src/main/assets/player.js
           node tests/shield-test.cjs
       - uses: android-actions/setup-android@v4
         with:
@@ -50,7 +51,7 @@ jobs:
           "$BT/aapt2" dump badging "$APK" | tee badging.txt
           grep -E "(^|[[:space:]])(minSdkVersion|sdkVersion):'22'" badging.txt
           grep -F "targetSdkVersion:'34'" badging.txt
-          grep -F "versionCode='105'" badging.txt
+          grep -F "versionCode='106'" badging.txt
           keytool -genkeypair -keystore /tmp/audit-key.jks -storepass audit123 -keypass audit123 -alias audit -dname CN=Audit -keyalg RSA -keysize 2048 -validity 2
           "$BT/zipalign" -f -p 4 "$APK" /tmp/audit-aligned.apk
           "$BT/apksigner" sign --ks /tmp/audit-key.jks --ks-key-alias audit --ks-pass pass:audit123 --out candidate.apk /tmp/audit-aligned.apk
@@ -72,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: internet-105-compatibility-audit
+          name: internet-106-compatibility-audit
           path: audit-results/
           if-no-files-found: warn
       - name: Preparar candidato alinhado

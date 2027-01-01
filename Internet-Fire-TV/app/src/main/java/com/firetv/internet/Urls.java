@@ -5,8 +5,15 @@ import java.util.Locale;
 
 final class Urls {
     static String host(String url) {
-        try { String h=new URI(url).getHost(); return h==null?"":h.toLowerCase(Locale.ROOT).replaceFirst("\\.$",""); }
-        catch(Exception e){return "";}
+        try { return normalizedHost(new URI(url)); }catch(Exception e){return "";}
+    }
+    static String normalizedHost(URI uri){
+        String h=uri.getHost();if(h==null)return "";
+        h=h.toLowerCase(Locale.ROOT);
+        return h.endsWith(".")?h.substring(0,h.length()-1):h;
+    }
+    static boolean allowsSiteAds(String exception,String page){
+        return !exception.isEmpty()&&exception.equals(host(page));
     }
     static boolean web(String raw) {
         try { URI u=new URI(raw); return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme())) && u.getHost()!=null && u.getUserInfo()==null; }
@@ -31,12 +38,11 @@ final class Urls {
     private static String alias(String h){return h.replaceFirst("^(www|m|mobile)\\.","");}
     static boolean mediaHostCritical(String h){return youtubeHost(h)||suffix(h,"googlevideo.com")||suffix(h,"ytimg.com")||h.equals("youtubei.googleapis.com");}
     // Só protege recursos essenciais ao player quando a página já é YouTube; endpoints de publicidade continuam filtrados.
-    static boolean mediaCritical(String url,String page){
-        String h=host(url),top=host(page);
+    static boolean mediaCritical(URI uri,String h,String top){
         if(!youtubeHost(top))return false;
         if(suffix(h,"googlevideo.com")||suffix(h,"ytimg.com"))return true;
         try{
-            String p=new URI(url).getPath();if(p==null)return false;
+            String p=uri.getPath();if(p==null)return false;
             if(h.equals("youtubei.googleapis.com")||youtubeHost(h)){
                 return p.equals("/")||p.equals("/watch")||p.startsWith("/embed/")||p.startsWith("/s/player/")||
                     p.startsWith("/youtubei/v1/player")||p.startsWith("/youtubei/v1/browse")||p.startsWith("/youtubei/v1/next")||

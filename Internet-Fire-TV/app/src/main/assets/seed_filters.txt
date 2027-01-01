@@ -94,3 +94,9 @@
 ||youtube.com/api/stats/ads
 ||youtube.com/pagead/
 ||youtube-nocookie.com/api/stats/ads
+||youtube.com/youtubei/v1/ad_break^
+||youtube.com/youtubei/v1/get_midroll_info^
+||youtube-nocookie.com/youtubei/v1/ad_break^
+||youtube-nocookie.com/youtubei/v1/get_midroll_info^
+||youtubei.googleapis.com/youtubei/v1/ad_break^
+||youtubei.googleapis.com/youtubei/v1/get_midroll_info^

@@ -19,7 +19,6 @@ final class PointerLayer extends View {
         if(getWidth()==0)return;
         if(x<0){x=getWidth()/2f;y=getHeight()/2f;}
         float step=TvUi.dp(getContext(),repeat>10?48:repeat>3?29:14);
-        float oldY=y,oldX=x;
         if(key==KeyEvent.KEYCODE_DPAD_UP)y-=step;if(key==KeyEvent.KEYCODE_DPAD_DOWN)y+=step;
         if(key==KeyEvent.KEYCODE_DPAD_LEFT)x-=step;if(key==KeyEvent.KEYCODE_DPAD_RIGHT)x+=step;
         int edge=TvUi.dp(getContext(),16);x=Math.max(edge,Math.min(getWidth()-edge,x));y=Math.max(edge,Math.min(getHeight()-edge,y));
@@ -29,6 +28,8 @@ final class PointerLayer extends View {
             if(sx!=0||sy!=0)target.scrollBy(sx,sy);
         }invalidate();
     }
+    float fractionX(){return x<0||getWidth()==0?.5f:x/getWidth();}
+    float fractionY(){return y<0||getHeight()==0?.5f:y/getHeight();}
     void click(View target){
         if(target==null||getWidth()==0)return;
         if(x<0){x=getWidth()/2f;y=getHeight()/2f;}

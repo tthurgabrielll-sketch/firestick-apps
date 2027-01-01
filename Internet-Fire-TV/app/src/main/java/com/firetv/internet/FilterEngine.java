@@ -1,5 +1,7 @@
 package com.firetv.internet;
 import java.io.*;
+import java.net.URI;
+import java.util.regex.Pattern;
 import java.util.*;
 
 /** Subconjunto ABP deliberadamente conservador. Imutável após a construção e seguro no worker da WebView. */
@@ -8,6 +10,13 @@ final class FilterEngine {
     private final Map<String,List<String>> paths=new HashMap<>(), exceptions=new HashMap<>(), thirdPaths=new HashMap<>();
     private final Map<String,List<java.util.regex.Pattern>> wild=new HashMap<>(), wildThird=new HashMap<>(), wildAllow=new HashMap<>();
     private static final int LIMIT=180000;
+    private static final Pattern HOST=Pattern.compile("[a-z0-9][a-z0-9.-]*\\.[a-z0-9-]+");
+    private static final class Page {
+        final String url,host;
+        Page(String url){this.url=url;this.host=Urls.host(url);}
+    }
+    // One immutable snapshot shared by the WebView's parallel resource callbacks.
+    private volatile Page top=new Page("");
     private int count;
     int size(){return count;}
     void read(BufferedReader r)throws IOException{String s;while((s=r.readLine())!=null&&count<LIMIT)add(s);}
@@ -48,7 +57,7 @@ final class FilterEngine {
     }
     private static int stars(String p){int n=0;for(int i=0;i<p.length();i++)if(p.charAt(i)=='*')n++;return n;}
     private static <T> List<T> items(Map<String,List<T>> m,String h){List<T> a=m.get(h);if(a==null){a=new ArrayList<>();m.put(h,a);}return a;}
-    private static boolean valid(String h){return h.length()<254&&h.matches("[a-z0-9][a-z0-9.-]*\\.[a-z0-9-]+")&&!h.contains("..");}
+    private static boolean valid(String h){return h.length()<254&&HOST.matcher(h).matches()&&!h.contains("..");}
     private static boolean contains(Set<String> list,String h){for(String k=h;!k.isEmpty();){if(list.contains(k))return true;int i=k.indexOf('.');if(i<0)break;k=k.substring(i+1);}return false;}
     private static boolean pathMatches(Map<String,List<String>> rules,String host,String path){for(String h=host;!h.isEmpty();){List<String> a=rules.get(h);if(a!=null)for(String p:a)if(path.startsWith(p))return true;int i=h.indexOf('.');if(i<0)break;h=h.substring(i+1);}return false;}
     private static boolean patternMatches(Map<String,List<java.util.regex.Pattern>> rules,String host,String path){
@@ -57,11 +66,18 @@ final class FilterEngine {
     }
     boolean blocksDomain(String host){String h=host.toLowerCase(Locale.ROOT);return !Urls.mediaHostCritical(h)&&!contains(allow,h)&&contains(block,h);}
     boolean blocks(String url,String page){
-        String h=Urls.host(url);if(h.isEmpty())return false;
-        if(Urls.mediaCritical(url,page))return false;
-        String p;try{java.net.URI u=new java.net.URI(url);p=(u.getRawPath()==null?"":u.getRawPath())+(u.getRawQuery()==null?"":"?"+u.getRawQuery());p=p.toLowerCase(Locale.ROOT);}catch(Exception e){return false;}
+        URI u;
+        try{u=new URI(url);}catch(Exception badUrl){return false;}
+        String h=Urls.normalizedHost(u);if(h.isEmpty())return false;
+        Page base=top;
+        if(!base.url.equals(page)){base=new Page(page);top=base;}
+        if(Urls.mediaCritical(u,h,base.host))return false;
+        String p=u.getRawPath()==null?"":u.getRawPath();
+        if(u.getRawQuery()!=null)p+="?"+u.getRawQuery();
+        p=p.toLowerCase(Locale.ROOT);
         if(contains(allow,h)||pathMatches(exceptions,h,p)||patternMatches(wildAllow,h,p))return false;
         if(contains(block,h)||pathMatches(paths,h,p)||patternMatches(wild,h,p))return true;
-        return !page.isEmpty()&&!Urls.sameSite(url,page)&&(contains(third,h)||pathMatches(thirdPaths,h,p)||patternMatches(wildThird,h,p));
+        if(page.isEmpty()||!(contains(third,h)||pathMatches(thirdPaths,h,p)||patternMatches(wildThird,h,p)))return false;
+        return base.host.isEmpty()||!Urls.site(h).equals(Urls.site(base.host));
     }
 }
