@@ -1,0 +1,10 @@
+{
+  "code": 230,
+  "versionName": "2.3.0-beta",
+  "package": "br.navegador.voz.beta23",
+  "sha256": "8f173372af6bc7853850f0c7238cc2d74b07218e12a2fb22477fbc9c4c4d14d8",
+  "certificateSha256": "dbdfe51cf6f4cb2c9cf51bbd5513af328a537eb1ab2795a37ca070ccb7802808",
+  "size": 2514619,
+  "apk": "apk/Navegador-Voz.apk",
+  "channel": "beta"
+}
