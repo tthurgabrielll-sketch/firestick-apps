@@ -18,6 +18,9 @@ final class Diagnostics {
         }
         String summary=channels.size()+" canais · "+alternatives+" fontes\n"+confirmed+" com vídeo confirmado · "+hidden+" oculto"+(hidden==1?"":"s")+" · "+pending+" pendente"+(pending==1?"":"s")+"\n"+blocked+" fonte"+(blocked==1?"":"s")+" em espera\n\nO teste HTTP verifica o servidor, não garante imagem. A reprodução confirma a fonte.";
         if(a.lounge!=null)summary+="\n\nListas: "+a.lounge.sourceStatus();
+        Runtime vm=Runtime.getRuntime();long used=(vm.totalMemory()-vm.freeMemory())/1048576,max=vm.maxMemory()/1048576;
+        summary+="\nMemória Java: "+used+" / "+max+" MB"+"\nQualidade: "+PlaybackFactory.QUALITY[a.qualityMode()];
+        String memory=a.settings.getString("memoryNotice","");if(!memory.isEmpty())summary+="\n"+memory;
         String[] names=new String[report.size()];for(int i=0;i<report.size();i++){M3u.Channel c=report.get(i);names[i]=c.name+"  •  "+a.availability.state(c)+"  ("+a.availability.usable(c)+"/"+c.streams.size()+")";}
         AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("Diagnóstico de canais").setMessage(summary)
           .setPositiveButton("Ver emissoras",(d,w)->new AlertDialog.Builder(a).setTitle("Favoritos e canais suspensos").setItems(names,(x,i)->detail(report.get(i))).setNegativeButton("Voltar",(x,i)->open()).show())

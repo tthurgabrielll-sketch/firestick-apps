@@ -32,7 +32,7 @@ final class Availability {
     List<M3u.Stream> candidates(M3u.Channel channel){
         List<M3u.Stream> result=new ArrayList<>();for(M3u.Stream stream:channel.streams)if(!bad(stream))result.add(stream);
         long now=System.currentTimeMillis();
-        result.sort((x,y)->{int r=Integer.compare(HealthPolicy.rank(now,lastGood(x),contacted(x),x.url),HealthPolicy.rank(now,lastGood(y),contacted(y),y.url));return r!=0?r:Long.compare(lastGood(y),lastGood(x));});return result;
+        result.sort((x,y)->{int r=Boolean.compare(now-lastGood(x)>=HealthPolicy.GOOD,now-lastGood(y)>=HealthPolicy.GOOD);if(r!=0)return r;int recent=Long.compare(lastGood(y),lastGood(x));if(recent!=0&&Math.max(lastGood(x),lastGood(y))>now-HealthPolicy.GOOD)return recent;int pref=Integer.compare(x.preference,y.preference);return pref!=0?pref:Integer.compare(HealthPolicy.rank(now,lastGood(x),contacted(x),x.url),HealthPolicy.rank(now,lastGood(y),contacted(y),y.url));});return result;
     }
     boolean online(){
         try{ConnectivityManager cm=(ConnectivityManager)a.getSystemService(Context.CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities cap=n==null?null:cm.getNetworkCapabilities(n);return cap!=null&&cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);}catch(Exception ignored){return false;}

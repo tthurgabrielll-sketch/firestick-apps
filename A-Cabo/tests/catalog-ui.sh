@@ -4,7 +4,7 @@ P=com.acabo.tv
 adb shell am force-stop "$P"
 adb install -r A-Cabo.apk
 adb shell run-as "$P" mkdir -p cache/playlists shared_prefs
-adb shell run-as "$P" rm -f cache/unified-v24.bin.gz cache/live-v24.bin.gz
+adb shell run-as "$P" rm -f cache/unified-v25.bin.gz cache/live-v25.bin.gz
 media=$(mktemp -d)
 ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=320x180:r=10 -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart "$media/test.mp4"
 python3 -m http.server 8766 --directory "$media" >/tmp/acabo-catalog-http.log 2>&1 &
@@ -13,11 +13,11 @@ trap 'kill "$server" 2>/dev/null || true; rm -rf "$media"; adb reverse --remove 
 adb reverse tcp:8766 tcp:8766
 python3 - <<'PY'
 import hashlib,subprocess,time
-paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u"]
+paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u"]
 def entry(name,group,slug):
     url="http://127.0.0.1:8766/test.mp4" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "http://127.0.0.1:8766/sem-sinal.mp4" if slug=="dead-sbt" else "https://example.invalid/"+slug
     return f'#EXTINF:-1 group-title="{group}",{name}\n{url}\n' 
-data={6:entry("SBT","Abertos","dead-sbt"),5:entry("Globo SP HD","Abertos","sp-bad"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
+data={6:entry("SBT","Abertos","dead-sbt"),17:entry("Globo SP HD","Abertos","sp-bad")+entry("X Sports","Esportes","xsports.m3u8"),18:entry("Tennis Channel","Sports","tennis.m3u8"),19:entry("Discovery","Cinema","discovery.m3u8"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
 xml='<map>'
 for i,p in enumerate(paths):
     key=hashlib.sha256(p.encode()).hexdigest()
@@ -73,7 +73,7 @@ print("Left focus:",focus)
 assert focus=="Ao vivo","D-pad to live nav"
 for _ in range(2): subprocess.run(["adb","shell","input","keyevent","20"],check=True)
 subprocess.run(["adb","shell","input","keyevent","23"],check=True)
-time.sleep(2);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Movies:",texts)
+time.sleep(5);root=screen();texts=[n.get("text","") for n in root.iter("node")];print("Movies:",texts)
 assert "Guia" not in texts,"live pane not visible on Movies"
 assert "Filme Alfa" in texts and "Filme Gama" in texts,"merged movies missing"
 assert texts.count("Filme Alfa")==1,"duplicate film displayed"

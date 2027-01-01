@@ -6,9 +6,9 @@ import java.nio.charset.StandardCharsets;
 
 // Private, versioned disk index. No network or artwork required to open cached catalogue.
 final class FastIndex {
- static final int MAGIC=0x41434224, MAX_ITEMS=120000,MAX_BYTES=32*1024*1024;
+ static final int MAGIC=0x41434225, MAX_ITEMS=120000,MAX_BYTES=32*1024*1024;
  final File file;
- FastIndex(File cache){this(cache,"unified-v24.bin.gz");}
+ FastIndex(File cache){this(cache,"unified-v25.bin.gz");}
  FastIndex(File cache,String name){file=new File(cache,name);}
  static void put(DataOutputStream out,String s)throws IOException{byte[] b=(s==null?"":s).getBytes(StandardCharsets.UTF_8);if(b.length>262144)throw new IOException("metadata too long");out.writeInt(b.length);out.write(b);}
  static String get(DataInputStream in)throws IOException{int n=in.readInt();if(n<0||n>262144)throw new IOException("invalid metadata length");byte[] b=new byte[n];in.readFully(b);return new String(b,StandardCharsets.UTF_8);}
@@ -18,8 +18,8 @@ final class FastIndex {
    if(in.readInt()!=MAGIC)throw new IOException("index version");int n=in.readInt();if(n<0||n>MAX_ITEMS)throw new IOException("index count");
    List<Lounge.Item> list=new ArrayList<>(n);
    for(int i=0;i<n;i++){int src=in.readInt(),kind=in.readInt();if(src<0||src>=Catalog.PICKS.length||kind<0||kind>2)throw new IOException("index source");
-    String key=get(in),series=get(in),facet=get(in);M3u.Channel c=new M3u.Channel(get(in),get(in),get(in),get(in));c.year=get(in);c.rating=get(in);c.synopsis=get(in);
-    int streamCount=in.readInt();if(streamCount<1||streamCount>128)throw new IOException("index streams");for(int s=0;s<streamCount;s++){String url=get(in);int h=in.readInt();if(h<0||h>64)throw new IOException("index headers");Map<String,String> headers=new LinkedHashMap<>();for(int k=0;k<h;k++)headers.put(get(in),get(in));c.streams.add(new M3u.Stream(url,headers));}
+    String key=get(in),series=get(in),facet=get(in);M3u.Channel c=new M3u.Channel(get(in),get(in),get(in),get(in));c.year=get(in);c.rating=get(in);c.synopsis=get(in);c.language=get(in);c.country=get(in);
+    int streamCount=in.readInt();if(streamCount<1||streamCount>128)throw new IOException("index streams");for(int s=0;s<streamCount;s++){String url=get(in);int preference=in.readInt();int h=in.readInt();if(h<0||h>64)throw new IOException("index headers");Map<String,String> headers=new LinkedHashMap<>();for(int k=0;k<h;k++)headers.put(get(in),get(in));c.streams.add(new M3u.Stream(url,headers,preference));}
     int aliases=in.readInt();if(aliases<0||aliases>128)throw new IOException("index aliases");Set<String> legacy=new LinkedHashSet<>();for(int k=0;k<aliases;k++)legacy.add(get(in));list.add(new Lounge.Item(src,kind,c,key,series,facet,legacy));
    }return list;
   }catch(Exception ignored){return Collections.emptyList();}
@@ -28,8 +28,8 @@ final class FastIndex {
   if(list.isEmpty()||list.size()>MAX_ITEMS)return;File temp=new File(file.getParentFile(),file.getName()+".tmp");
   try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(temp))))){
    out.writeInt(MAGIC);out.writeInt(list.size());for(Lounge.Item i:list){out.writeInt(i.index);out.writeInt(i.kind);put(out,i.key);put(out,i.groupKey);put(out,i.facet);M3u.Channel c=i.c;
-    for(String s:new String[]{c.id,c.name,c.group,c.logo,c.year,c.rating,c.synopsis})put(out,s);
-    int count=Math.min(128,c.streams.size());out.writeInt(count);for(int k=0;k<count;k++){M3u.Stream s=c.streams.get(k);put(out,s.url);out.writeInt(Math.min(64,s.headers.size()));int h=0;for(Map.Entry<String,String> v:s.headers.entrySet()){if(h++>=64)break;put(out,v.getKey());put(out,v.getValue());}}
+    for(String s:new String[]{c.id,c.name,c.group,c.logo,c.year,c.rating,c.synopsis,c.language,c.country})put(out,s);
+    int count=Math.min(128,c.streams.size());out.writeInt(count);for(int k=0;k<count;k++){M3u.Stream s=c.streams.get(k);put(out,s.url);out.writeInt(s.preference);out.writeInt(Math.min(64,s.headers.size()));int h=0;for(Map.Entry<String,String> v:s.headers.entrySet()){if(h++>=64)break;put(out,v.getKey());put(out,v.getValue());}}
     out.writeInt(Math.min(128,i.legacy.size()));int k=0;for(String alias:i.legacy){if(k++>=128)break;put(out,alias);}
    }
   }catch(Exception e){temp.delete();return;}

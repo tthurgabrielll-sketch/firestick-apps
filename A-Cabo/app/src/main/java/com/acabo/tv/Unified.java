@@ -47,7 +47,7 @@ final class Unified {
     static int priority(M3u.Channel c){
         String p=preferred(c);if(p.equals("globo sp"))return 0;if(p.equals("globo rj"))return 1;if(p.equals("globo mg"))return 2;if(p.equals("globo nacional"))return 3;
         if(p.startsWith("sportv "))return 10+number(p,1);if(p.equals("sbt"))return 40;if(p.equals("record"))return 41;if(p.equals("band"))return 42;
-        if(p.startsWith("premiere "))return 50+number(p,1);if(p.startsWith("espn "))return 70+number(p,1);if(p.equals("xsports"))return 83;if(p.startsWith("xsports "))return 83+number(p,2)-1;if(p.equals("combate"))return 85;return 1000;
+        if(p.startsWith("premiere "))return 50+number(p,1);if(p.startsWith("espn "))return 70+number(p,1);if(p.equals("xsports"))return 83;if(p.startsWith("xsports "))return 83+number(p,2)-1;if(p.equals("combate"))return 85;return ChannelPolicy.rank(c);
     }
     static int number(String s,int fallback){try{Matcher m=Pattern.compile("\\d+").matcher(s);return m.find()?Integer.parseInt(m.group()):fallback;}catch(Exception e){return fallback;}}
     static String liveKey(M3u.Channel c){
@@ -58,7 +58,7 @@ final class Unified {
     static int kind(M3u.Channel c,int hint){
         String g=norm(c.group); 
         if(EPISODE.matcher(c.name).find())return SERIES;
-        if(!preferred(c).isEmpty()||g.matches(".*\\b(?:canais|channels|ao vivo|live tv|noticias|news|esportes|sports|tv aberta|regional|religioso)\\b.*"))return LIVE;
+        if((hint==LIVE&&!preferred(c).isEmpty())||g.matches(".*\\b(?:canais|channels|ao vivo|live tv|noticias|news|esportes|sports|tv aberta|regional|religioso)\\b.*"))return LIVE;
         boolean series=g.matches(".*\\b(?:series|serie|seriados|tv shows|anime|animes|dorama|doramas|novelas|temporadas)\\b.*"), film=g.matches(".*\\b(?:filme|filmes|movies|vod|cinema|acervo)\\b.*");
         if(hint==LIVE){
             // Genres such as "Filmes e Séries" in linear IPTV are not VOD by themselves.
@@ -83,37 +83,39 @@ final class Unified {
     static String uuid(String s){return UUID.nameUUIDFromBytes(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
     static String legacyKey(int i,M3u.Channel c){return i+"."+uuid(c.name+"|"+c.id);}
     static class Entry {
-        final int index,kind,rank; final String sortName; final String key,groupKey; String facet; M3u.Channel channel;
+        final int index,kind,rank,season,episodeNo; final String sortName; final String key,groupKey; String facet; M3u.Channel channel;
         final LinkedHashSet<String> legacy=new LinkedHashSet<>();
-        Entry(int i,int k,M3u.Channel c,String id){index=i;kind=k;rank=k==LIVE?priority(c):1000;sortName=norm(clean(c.name));key="u."+uuid(id);groupKey=k==SERIES?seriesKey(c):key;facet=facet(c,i);channel=copy(c,k);legacy.add(legacyKey(i,c));}
+        Entry(int i,int k,M3u.Channel c,String id){index=i;kind=k;rank=k==LIVE?priority(c):1000;int[] ep=k==SERIES?episode(c):new int[]{0,0};season=ep[0];episodeNo=ep[1];sortName=norm(clean(c.name));key="u."+uuid(id);groupKey=k==SERIES?seriesKey(c):key;facet=facet(c,i);channel=copy(c,k,i);legacy.add(legacyKey(i,c));}
     }
-    static M3u.Channel copy(M3u.Channel c,int k){
+    static M3u.Channel copy(M3u.Channel c,int k,int index){
         M3u.Channel r=new M3u.Channel(c.id,k==LIVE?liveName(c):clean(c.name),c.group,c.logo);
-        r.synopsis=c.synopsis;r.year=year(c);r.rating=c.rating;r.streams.addAll(c.streams);return r;
+        r.synopsis=c.synopsis;r.year=year(c);r.rating=c.rating;r.language=c.language;r.country=c.country;for(M3u.Stream stream:c.streams)r.streams.add(prefer(stream,c,index,k));return r;
     }
+    static M3u.Stream prefer(M3u.Stream s,M3u.Channel c,int index,int kind){int rank=kind==LIVE?Math.min(s.preference,ChannelPolicy.sourceRank(index,c)+ChannelPolicy.qualityPenalty(c.name)):s.preference;return rank==s.preference?s:new M3u.Stream(s.url,s.headers,rank);}
     static void merge(Entry e,M3u.Channel src,int index){
         e.legacy.add(legacyKey(index,src)); if(e.facet.isEmpty())e.facet=facet(src,index); M3u.Channel c=e.channel;
-        if(c.logo.isEmpty()&&!src.logo.isEmpty()){M3u.Channel replacement=new M3u.Channel(c.id,c.name,c.group,src.logo);replacement.synopsis=c.synopsis;replacement.year=c.year;replacement.rating=c.rating;replacement.streams.addAll(c.streams);e.channel=c=replacement;}
+        if(c.logo.isEmpty()&&!src.logo.isEmpty()){M3u.Channel replacement=new M3u.Channel(c.id,c.name,c.group,src.logo);replacement.synopsis=c.synopsis;replacement.year=c.year;replacement.rating=c.rating;replacement.language=c.language;replacement.country=c.country;replacement.streams.addAll(c.streams);e.channel=c=replacement;}
         if(c.synopsis.isEmpty())c.synopsis=src.synopsis;if(c.year.isEmpty())c.year=year(src);if(c.rating.isEmpty())c.rating=src.rating;
-        for(M3u.Stream s:src.streams){boolean exists=false;for(M3u.Stream x:c.streams)if(x.url.equals(s.url)&&x.headers.equals(s.headers)){exists=true;break;}if(!exists)c.streams.add(s);}
+        for(M3u.Stream raw:src.streams){M3u.Stream s=prefer(raw,src,index,e.kind);boolean exists=false;for(int i=0;i<c.streams.size();i++){M3u.Stream x=c.streams.get(i);if(x.url.equals(s.url)&&x.headers.equals(s.headers)){if(s.preference<x.preference)c.streams.set(i,s);exists=true;break;}}if(!exists)c.streams.add(s);}
     }
     static final class Source {
         final int index,hint;final List<M3u.Channel> channels;Source(int index,int hint,List<M3u.Channel> list){this.index=index;this.hint=hint;channels=list;}
     }
-    static List<Entry> combine(Collection<Source> sources){
+    static List<Entry> combine(Collection<Source> sources){return combine(sources,true);}
+    static List<Entry> combine(Collection<Source> sources,boolean includeVod){
         LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
         Map<String,Set<String>> filmYears=new HashMap<>();IdentityHashMap<M3u.Channel,Integer> kinds=new IdentityHashMap<>();
-        for(Source source:sources)for(M3u.Channel c:source.channels){int k=kind(c,source.hint);kinds.put(c,k);if(k==FILM&&!year(c).isEmpty())filmYears.computeIfAbsent(titleKey(clean(c.name)),x->new HashSet<>()).add(year(c));}
-        for(Source source:sources)for(M3u.Channel c:source.channels){if(c.streams.isEmpty())continue;int kind=kinds.get(c);String key=contentKey(c,kind);if(kind==FILM&&year(c).isEmpty()){Set<String> years=filmYears.get(titleKey(clean(c.name)));if(years!=null&&years.size()==1)key="film:"+titleKey(clean(c.name))+":"+years.iterator().next();}if(key.isEmpty())continue;
+        for(Source source:sources)for(M3u.Channel c:source.channels){int k=kind(c,source.hint);if(k==LIVE&&!ChannelPolicy.allowed(c)||k!=LIVE&&!includeVod)continue;kinds.put(c,k);if(k==FILM&&!year(c).isEmpty())filmYears.computeIfAbsent(titleKey(clean(c.name)),x->new HashSet<>()).add(year(c));}
+        for(Source source:sources)for(M3u.Channel c:source.channels){if(c.streams.isEmpty()||!kinds.containsKey(c))continue;int kind=kinds.get(c);String key=contentKey(c,kind);if(kind==FILM&&year(c).isEmpty()){Set<String> years=filmYears.get(titleKey(clean(c.name)));if(years!=null&&years.size()==1)key="film:"+titleKey(clean(c.name))+":"+years.iterator().next();}if(key.isEmpty())continue;
             Entry existing=entries.get(key);
             
             
             if(existing==null)entries.put(key,new Entry(source.index,kind,c,key));else merge(existing,c,source.index);
         }
-        ArrayList<Entry> res=new ArrayList<>(entries.values());res.sort((a,b)->{
+        ArrayList<Entry> res=new ArrayList<>(entries.values());for(Entry e:res)if(e.kind==LIVE)e.channel.streams.sort(Comparator.comparingInt(x->x.preference));res.sort((a,b)->{
             int k=Integer.compare(a.kind,b.kind);if(k!=0)return k;
             if(a.kind==LIVE){k=Integer.compare(a.rank,b.rank);if(k!=0)return k;}
-            if(a.kind==SERIES){k=a.groupKey.compareTo(b.groupKey);if(k!=0)return k;int[] ae=episode(a.channel),be=episode(b.channel);k=Integer.compare(ae[0],be[0]);if(k!=0)return k;k=Integer.compare(ae[1],be[1]);if(k!=0)return k;}
+            if(a.kind==SERIES){k=a.groupKey.compareTo(b.groupKey);if(k!=0)return k;k=Integer.compare(a.season,b.season);if(k!=0)return k;k=Integer.compare(a.episodeNo,b.episodeNo);if(k!=0)return k;}
             return a.sortName.compareTo(b.sortName);
         });return res;
     }

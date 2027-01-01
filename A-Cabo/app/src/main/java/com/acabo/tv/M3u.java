@@ -8,24 +8,27 @@ import java.util.regex.*;
 public final class M3u {
     static final Pattern ATTR = Pattern.compile("([\\w-]+)\\s*=\\s*\"([^\"]*)\"|([\\w-]+)\\s*=\\s*([^\\s,]+)");
     public static final class Stream {
-        public final String url; public final Map<String,String> headers;
+        public final String url; public final Map<String,String> headers; final int preference;
         Stream(String url, Map<String,String> headers) {
-            this.url=url; this.headers=Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+            this(url,headers,100);
+        }
+        Stream(String url,Map<String,String> headers,int preference){this.url=url;this.headers=headers.isEmpty()?Collections.emptyMap():Collections.unmodifiableMap(new LinkedHashMap<>(headers));this.preference=preference;
         }
     }
     public static final class Channel {
-        public final String id, name, group, logo; public String synopsis="",year="",rating="";
+        public final String id, name, group, logo; public String synopsis="",year="",rating="",language="",country="";
         public final List<Stream> streams=new ArrayList<>();
         Channel(String id,String name,String group,String logo) {
             this.id=id; this.name=name; this.group=group; this.logo=logo;
         }
     }
-    public static List<Channel> parse(Reader reader,String base) throws IOException {
+    public static List<Channel> parse(Reader reader,String base) throws IOException {return parse(reader,base,c->true);}
+    static List<Channel> parse(Reader reader,String base,java.util.function.Predicate<Channel> keep) throws IOException {
         BufferedReader br=new BufferedReader(reader);
         LinkedHashMap<String,Channel> channels=new LinkedHashMap<>();
         String line,name="",id="",group="",logo="";
         Map<String,String> headers=new LinkedHashMap<>();
-        String synopsis="",year="",rating="";boolean info=false;
+        String synopsis="",year="",rating="",language="",country="";boolean info=false;
         while((line=br.readLine())!=null){
             line=line.replace("\uFEFF","").trim();
             if(line.isEmpty()) continue;
@@ -39,7 +42,7 @@ public final class M3u {
                 if(name.isEmpty()) name=a.getOrDefault("tvg-name",id);
                 group=a.getOrDefault("group-title","Outros"); logo=a.getOrDefault("tvg-logo","");
                 synopsis=a.getOrDefault("description",a.getOrDefault("tvg-description",a.getOrDefault("plot","")));
-                year=a.getOrDefault("year",a.getOrDefault("tvg-year",""));rating=a.getOrDefault("rating","");headers.clear(); info=true; continue;
+                year=a.getOrDefault("year",a.getOrDefault("tvg-year",""));rating=a.getOrDefault("rating","");language=a.getOrDefault("tvg-language",a.getOrDefault("language",""));country=a.getOrDefault("tvg-country",a.getOrDefault("country",""));headers.clear(); info=true; continue;
             }
             if(line.startsWith("#EXTGRP:")){ group=line.substring(8).trim(); continue; }
             if(line.startsWith("#EXTVLCOPT:")){
@@ -83,10 +86,10 @@ public final class M3u {
             String lowerBase=base==null?"":base.toLowerCase(Locale.ROOT);
             boolean vod=lowerBase.matches(".*(?:/filmes(?:-hd)?|/series(?:-hd)?|/dorama)\\.m3u(?:[?#].*)?$")||label.matches("(?i).*(?:S\\d+\\s*E\\d+|\\d+x\\d+|epis[oó]dio\\s*\\d+).*");
             String key=vod?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.isEmpty()?label.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT)+"|"+label.toLowerCase(Locale.ROOT);
-            Channel ch=channels.get(key);
-            if(ch==null){ch=new Channel(id,label,group.isEmpty()?"Outros":group,logo);if(info){ch.synopsis=synopsis;ch.year=year;ch.rating=rating;}channels.put(key,ch);}
+            Channel ch=channels.get(key);boolean newChannel=ch==null;
+            if(ch==null){ch=new Channel(id,label,group.isEmpty()?"Outros":group,logo);if(info){ch.synopsis=synopsis;ch.year=year;ch.rating=rating;ch.language=language;ch.country=country;}}
             boolean duplicate=false;for(Stream s:ch.streams)if(s.url.equals(url)&&s.headers.equals(headers)){duplicate=true;break;}
-            if(!duplicate)ch.streams.add(new Stream(url,headers));
+            if(!duplicate)ch.streams.add(new Stream(url,headers));if(newChannel&&keep.test(ch))channels.put(key,ch);
             info=false; name="";id="";group="";logo="";headers.clear();
         }
         return new ArrayList<>(channels.values());

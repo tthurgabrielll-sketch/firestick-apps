@@ -10,8 +10,8 @@ import java.util.*;
 
 final class Catalog {
     static final String ROOT="https://iptv-org.github.io/iptv/";
-    static final String[] PICKS={"Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u"};
-    static final String[] TITLES={"TV Mundial","TV aberta Brasil","Brasil IPTV","Brasil público","Brasil completo","Abertos regionais","Esportes","Brasil unificado","Cinema mundial","Séries mundiais","Canais de cinema","Filmes Brasil","Doramas","Filmes HD","Séries HD","Brasil gratuito","TV aberta – Brasil"};
+    static final String[] PICKS={"Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u"};
+    static final String[] TITLES={"TV Mundial","TV aberta Brasil","Brasil IPTV","Brasil público","Brasil completo","Abertos regionais","Esportes","Brasil unificado","Cinema mundial","Séries mundiais","Canais de cinema","Filmes Brasil","Doramas","Filmes HD","Séries HD","Brasil gratuito","TV aberta – Brasil","Brasil · Fontes diretas","Esportes internacionais","Cinema e variedades","Portugal · Fontes diretas"};
     static int kind(String path){return path.startsWith("Filmes/")||path.equals(PICKS[13])?1:path.startsWith("Series/")?2:0;}
     static final Map<String,String> EXTRA=new LinkedHashMap<>();
     static {
@@ -115,7 +115,7 @@ final class Catalog {
         try(InputStream in=new FileInputStream(f)){byte[] header=new byte[1024];int n=in.read(header);return n>0&&new String(header,0,n,StandardCharsets.UTF_8).replace("\uFEFF","").trim().startsWith("#EXTM3U");}
     }
     private static List<M3u.Channel> parseFile(File f,String path)throws IOException{
-        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){return M3u.parse(r,source(path));}
+        try(Reader r=new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8)){int hint=kind(path);return M3u.parse(r,source(path),c->hint!=0||Unified.kind(c,0)!=Unified.LIVE||ChannelPolicy.allowed(c));}
     }
     List<String> paths(boolean refresh)throws IOException{
         File f=new File(cache,"catalog.txt");

@@ -1,3 +1,18 @@
-<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-<item name="android:fontFamily">sans</item><item name="android:windowBackground">#09131F</item><item name="android:colorAccent">#4AD4EC</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowFullscreen">true</item><item name="android:navigationBarColor">#09131F</item><item name="android:statusBarColor">#09131F</item>
-</style></resources>
+<resources>
+<style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:windowBackground">#080D14</item>
+    <item name="android:colorAccent">#69E4D0</item>
+    <item name="android:windowActionModeOverlay">true</item>
+    <item name="android:windowFullscreen">true</item>
+    <item name="android:navigationBarColor">#080D14</item>
+    <item name="android:statusBarColor">#080D14</item>
+    <item name="android:alertDialogTheme">@style/AcaboDialog</item>
+</style>
+<style name="AcaboDialog" parent="android:style/Theme.Material.Dialog.Alert">
+    <item name="android:colorAccent">#69E4D0</item>
+    <item name="android:colorBackground">#14232E</item>
+    <item name="android:textColorPrimary">#F2F7F8</item>
+    <item name="android:textColorSecondary">#AABEC6</item>
+</style>
+</resources>
