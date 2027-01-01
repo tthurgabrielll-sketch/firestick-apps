@@ -1,0 +1,69 @@
+(()=>{
+'use strict';
+const host=location.hostname.toLowerCase(), is=d=>host===d||host.endsWith('.'+d);
+const lat=is('brflix.lat'), tv=is('brflix.online'), sv=is('streamverde.net');
+if(location.protocol!=='https:'||!(lat||tv||sv)||window.__aoVivoSiteUI)return;
+let imagesDone=false,queued=false, last=0, closed=0, lazy=0;const clicked=new WeakSet();
+const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();
+const label=e=>norm(e.getAttribute('aria-label')||e.getAttribute('title')||e.textContent);
+function visible(e){if(!e||!e.isConnected||e.disabled||e.getAttribute('aria-disabled')==='true')return false;const r=e.getBoundingClientRect(),c=getComputedStyle(e);return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth&&c.visibility!=='hidden'&&c.display!=='none'&&c.opacity!=='0'&&!e.closest('[hidden],[inert],[aria-hidden="true"]');}
+function click(e,labels){if(!visible(e)||clicked.has(e)||!labels.includes(label(e)))return false;clicked.add(e);e.click();closed++;return true;}
+function closeIn(root){if(!root||!visible(root))return;for(const e of root.querySelectorAll('button,[role=button],a'))if(click(e,['fechar','x','×','agora nao']))return;}
+function latRules(){
+  click(document.querySelector('#rev-ny-intro-skip'),['pular']);
+  for(const id of ['rev-promo-free-modal','rev-promo-vip-modal'])closeIn(document.getElementById(id));
+  click(document.querySelector('#adblock-modal-dismiss'),['continuar assim mesmo']);
+  const gate=document.getElementById('brflix-unlock-gate');
+  if(gate&&visible(gate))for(const e of gate.querySelectorAll('button,[role=button]'))if(click(e,['continuar com anuncios']))break;
+}
+function tvRules(){
+  const modal=document.getElementById('daily-notice-modal'), submit=document.getElementById('daily-notice-submit-btn');
+  if(visible(modal)&&visible(submit)&&label(submit)==='continuar para o brflix tv'&&!clicked.has(submit)){
+    const box=document.getElementById('dont-show-today-checkbox');
+    if(box&&box.type==='checkbox'&&!box.checked&&!box.disabled)box.click();
+    click(submit,['continuar para o brflix tv']);
+  }
+  if(!document.getElementById('__aoVivoLite')){
+    const s=document.createElement('style');s.id='__aoVivoLite';
+    s.textContent='[class*="backdrop-blur"],.liquid-glass,.liquid-glass-strong,.liquid-pill{backdrop-filter:none!important;-webkit-backdrop-filter:none!important} [class*="animate-pulse"],[class*="animate-bounce"]{animation-duration:0s!important} html{scroll-behavior:auto!important}';
+    (document.head||document.documentElement).appendChild(s);
+  }
+  // Leave above-fold, explicitly eager and player images untouched.
+  if(imagesDone)return;imagesDone=true;const imgs=document.images;
+  for(let i=0;i<Math.min(imgs.length,400);i++){
+    const img=imgs[i];if(img.hasAttribute('loading')||img.complete||img.closest('#player-modal,#auth-modal,header,video'))continue;
+    if(img.getBoundingClientRect().top>innerHeight*1.75){img.loading='lazy';img.decoding='async';lazy++;}
+  }
+}
+function hideLayer(e){
+ if(!e||e===document.body||e===document.documentElement||e.querySelector('video,iframe,main,nav,input[type=password],form'))return;
+ if(e.style.display!=='none'){e.style.setProperty('display','none','important');closed++;}
+}
+function svRules(){
+ const widget=document.getElementById('fwl-widget-box');
+ if(widget){closeIn(widget);if(widget.isConnected)hideLayer(widget);}
+ const candidates=document.querySelectorAll('body > div,body > aside,[role=dialog],dialog,[class*="popup"],[class*="modal"],[id*="popup"],[id*="modal"],[style*="fixed"]');
+ for(let i=0;i<Math.min(candidates.length,120);i++){
+   const e=candidates[i];if(e.childElementCount>20||e.querySelector('video,iframe,main,nav,input[type=password],form'))continue;
+   const t=norm((e.textContent||'').slice(0,1800));
+   const cat=t.includes('poxa vida')&&t.includes('desativar o adblock')&&t.includes('stream verde');
+   const promo=t.includes('acesse o site')&&t.length<200;
+   if(!(cat||promo)||!visible(e))continue;
+   closeIn(e);
+   if(!e.isConnected)continue;
+   const pos=getComputedStyle(e).position;
+   if((pos==='fixed'||pos==='absolute')&&((cat&&t.includes('racao')&&t.includes('tigela'))||(promo&&/([x×])$/.test(t))))hideLayer(e);
+ }
+}
+function scan(){queued=false;if(document.hidden)return;last=Date.now();if(lat)latRules();if(tv)tvRules();if(sv)svRules();}
+function schedule(){if(queued||document.hidden)return;queued=true;setTimeout(scan,Math.max(100,600-(Date.now()-last)));}
+window.__aoVivoSiteUI={metrics(){const n=performance.getEntriesByType('navigation')[0];return {response:n&&n.responseStart>0?Math.round(n.responseStart-n.requestStart):-1,dom:n&&n.domContentLoadedEventEnd>0?Math.round(n.domContentLoadedEventEnd):-1,load:n&&n.loadEventEnd>0?Math.round(n.loadEventEnd):-1,closed,lazy};}};
+const observer=new MutationObserver(records=>{
+ for(const r of records){
+  if(r.type==='attributes'){
+   if(r.target.matches('#daily-notice-modal,#rev-newyear-intro,#rev-promo-free-modal,#rev-promo-vip-modal,#adblock-modal,#brflix-unlock-gate,#fwl-widget-box,[role=dialog],dialog')){schedule();return;}
+  }else if(r.addedNodes.length&&Array.prototype.some.call(r.addedNodes,e=>e.nodeType===1)){schedule();return;}
+ }
+});observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style','hidden','aria-hidden']});document.addEventListener('visibilitychange',schedule);document.addEventListener('DOMContentLoaded',schedule,{once:true});
+schedule();
+})();
