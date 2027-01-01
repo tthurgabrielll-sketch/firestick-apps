@@ -1,0 +1,11 @@
+{
+  "code": 240,
+  "versionName": "2.4.0",
+  "package": "br.navegador.voz.recuperado",
+  "sha256": "748755e04e35bd0631f1a4b4436c1a39bb71689c003d6261868fc69e7f43968a",
+  "certificateSha256": "7fa4d92e0ae6ea5d05cb4e92107d582bf6c81311d6df18c25146fad2fc8a0626",
+  "size": 2145640,
+  "asset": "central-ao-vivo-240/Ao-Vivo-240.apk",
+  "filterCount": 154233,
+  "filterSha256": "a7ff368e4dd00c606d4c03bac68d8a5b48c29c61f615d6f0ebbe7b7b5d2a6c1e"
+}

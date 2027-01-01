@@ -1,0 +1,78 @@
+name: Central - validar e publicar Ao Vivo
+on:
+  push:
+    branches: [ao-vivo]
+    paths: ['tv-update.json','.github/workflows/ao-vivo-central.yml','apk/Ao-Vivo-*.apk']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validar pacote, versão, assinatura, lista e hash da Central
+        run: |
+          set -euo pipefail
+          pin=7fa4d92e0ae6ea5d05cb4e92107d582bf6c81311d6df18c25146fad2fc8a0626
+          pkg=br.navegador.voz.recuperado
+          code=$(jq -er '.code | numbers' tv-update.json)
+          version=$(jq -er '.versionName | strings' tv-update.json)
+          [[ "$code" =~ ^[0-9]{3,9}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file=Ao-Vivo-$code.apk
+          path=apk/$file
+          tag=central-ao-vivo-$code
+          tools=$ANDROID_HOME/build-tools/35.0.0
+          "$tools/apksigner" verify --verbose --print-certs "$path" | tee verificado.txt
+          test "$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' verificado.txt)" = "$pin"
+          "$tools/zipalign" -c 4 "$path"
+          "$tools/aapt" dump badging "$path" > dados.txt
+          grep -F "package: name='$pkg' versionCode='$code' versionName='$version'" dados.txt
+          grep -F "application-label:'Ao Vivo'" dados.txt
+          grep -F 'leanback-launchable-activity:' dados.txt
+          if grep -q '^application-debuggable' dados.txt; then exit 1; fi
+          hash=$(sha256sum "$path" | cut -d' ' -f1)
+          size=$(stat -c '%s' "$path")
+          list=Ao-Vivo/app/src/main/assets/lista.txt
+          filters=$(sha256sum "$list" | cut -d' ' -f1)
+          count=$(wc -l < "$list")
+          jq -e --arg pkg "$pkg" --arg pin "$pin" --arg asset "$tag/$file" --arg hash "$hash" --argjson size "$size" --arg filter "$filters" --argjson count "$count" '
+            .package==$pkg and .certificateSha256==$pin and .asset==$asset and .sha256==$hash and .size==$size and .filterSha256==$filter and .filterCount==$count' tv-update.json
+          for item in home.html protecao.js lista.txt bloqueados.txt; do
+            unzip -p "$path" "assets/$item" | cmp - "Ao-Vivo/app/src/main/assets/$item"
+          done
+          echo "$hash  $file"
+  publicar:
+    needs: verificar
+    if: github.ref == 'refs/heads/ao-vivo'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Criar release versionada sem substituir lançamentos anteriores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(jq -er '.code | numbers' tv-update.json)
+          version=$(jq -er '.versionName' tv-update.json)
+          file=Ao-Vivo-$code.apk
+          tag=central-ao-vivo-$code
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/ao-vivo" --jq .object.sha)" = "$GITHUB_SHA"
+          (cd apk && sha256sum "$file") > SHA256SUMS.txt
+          gh release create "$tag" "apk/$file" SHA256SUMS.txt --title "Ao Vivo $version • Fire TV" --latest=false --target "$GITHUB_SHA" --notes-file Ao-Vivo/CHANGELOG.md
+          mkdir recuperado
+          gh release download "$tag" --pattern "$file" -D recuperado
+          (cd recuperado && sha256sum -c ../SHA256SUMS.txt)
+
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 --retry-all-errors "$url" -o recebido.apk
+          cmp recebido.apk "apk/$file"
+          echo "Download público confirmado • $url"
+          sha256sum recebido.apk
