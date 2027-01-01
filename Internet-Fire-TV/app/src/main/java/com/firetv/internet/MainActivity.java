@@ -48,7 +48,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private String agent="Mobile",shieldJs="",nativeUa="";
     private volatile String currentPage="";
     private String allowedOnce="";
-    private long allowedUntil=0;
+    private long allowedUntil=0,legacyGestureUntil=0;
     private final AtomicInteger blocked=new AtomicInteger();
     private int popupCount=0;
     private static class Tab{String url="",title="Nova aba";Bundle snapshot;}
@@ -70,7 +70,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         showHome();filters.refresh(false,()->ui.post(()->renderShield()));
         ui.post(clock);ui.postDelayed(maintenance,CACHE_INTERVAL);ui.post(shieldCounter);
         // Intercepta também recursos de service worker quando suportado pela WebView.
-        try{ServiceWorkerController sc=ServiceWorkerController.getInstance();sc.getServiceWorkerWebSettings().setAllowFileAccess(false);sc.getServiceWorkerWebSettings().setAllowContentAccess(false);
+        if(Build.VERSION.SDK_INT>=24)try{ServiceWorkerController sc=ServiceWorkerController.getInstance();sc.getServiceWorkerWebSettings().setAllowFileAccess(false);sc.getServiceWorkerWebSettings().setAllowContentAccess(false);
             sc.setServiceWorkerClient(new WorkerClient(this));
         }catch(RuntimeException|LinkageError ignored){}
         if(state!=null&&!state.getBoolean("home",true)&&!tabs.get(active).url.isEmpty())showBrowser();
@@ -115,7 +115,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void createWeb(){
         web=new WebView(this);web.setBackgroundColor(0xff101010);web.setFocusable(true);web.setFocusableInTouchMode(true);
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
-        s.setSafeBrowsingEnabled(true);s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setGeolocationEnabled(false);nativeUa=s.getUserAgentString();applyAgent();
+        if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);s.setCacheMode(WebSettings.LOAD_DEFAULT);s.setGeolocationEnabled(false);nativeUa=s.getUserAgentString();applyAgent();
         CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setDownloadListener((url,ua,disposition,mime,length)->toast("Downloads de sites desativados. Atualizações somente pela Central."));
         web.setWebViewClient(new BrowserClient());web.setWebChromeClient(new ChromeClient());
@@ -140,7 +140,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     }
     private void applyAgent(){
         if(web==null)return;
-        String ua=nativeUa.replace("; wv","").replace(" Version/4.0","");
+        String ua=nativeUa;
         java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("Chrome/([0-9.]+)").matcher(nativeUa);
         if(matcher.find()){
             String chrome=matcher.group(1);
@@ -153,29 +153,38 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     private void authorize(String url){allowedOnce=url;allowedUntil=SystemClock.elapsedRealtime()+10000;currentPage=url;}
     private void navigate(String url){
         if(!Urls.web(url)){toast("Endereço HTTP/HTTPS inválido");return;}
+        legacyGestureUntil=0;
         if(shield&&filters.blocks(url,url)){lastIssue="Domínio bloqueado pelo escudo: "+Urls.host(url);toast(lastIssue);blocked.incrementAndGet();return;}
         exitFullscreen();if(atHome){Tab t=tabs.get(active);if(web==null){t.url="";t.snapshot=null;}showBrowser();}
         applySiteSettings(url);authorize(url);lastIssue="Carregando…";pageLoading=true;web.loadUrl(url);
     }
+    private AlertDialog externalDialog;
+    private void confirmExternal(String to){if(isFinishing()||isDestroyed()||atHome||externalDialog!=null)return;externalDialog=new AlertDialog.Builder(this).setTitle("Abrir outro site?").setMessage("Destino: "+Urls.host(to)+"\nSe você estava tentando reproduzir um vídeo, cancele para manter a página atual.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir",(d,w)->navigate(to)).create();externalDialog.setOnDismissListener(d->externalDialog=null);externalDialog.show();}
     private boolean explicitlyAllowed(String to){boolean ok=SystemClock.elapsedRealtime()<=allowedUntil&&to.equals(allowedOnce);if(ok){allowedOnce="";allowedUntil=0;}return ok;}
-    private WebResourceResponse intercept(WebResourceRequest r){
-        String u=r.getUrl().toString();
+    private WebResourceResponse intercept(WebResourceRequest r){return intercept(r.getUrl().toString());}
+    private WebResourceResponse intercept(String u){
         if(shield&&filters.blocks(u,currentPage)){blocked.incrementAndGet();return new WebResourceResponse("text/plain","UTF-8",204,"No Content",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
         return null;
     }
     private final class BrowserClient extends WebViewClient{
         @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){return intercept(r);}
+        @Override public WebResourceResponse shouldInterceptRequest(WebView v,String url){return intercept(url);}
+        @Override public boolean shouldOverrideUrlLoading(WebView v,String to){return decideNavigation(to,true,legacyGesture(),false);}
+        private boolean legacyGesture(){boolean ok=legacyGestureUntil>0&&SystemClock.elapsedRealtime()<=legacyGestureUntil;legacyGestureUntil=0;return ok;}
         @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-            String to=r.getUrl().toString();
+            return decideNavigation(r.getUrl().toString(),r.isForMainFrame(),r.hasGesture(),Build.VERSION.SDK_INT>=24&&r.isRedirect());
+        }
+        private boolean decideNavigation(String to,boolean main,boolean userGesture,boolean redirect){
             if(!Urls.web(to)){
                 // URLs blob/data de recursos não são handoffs de app; jamais abra intent/market externos.
-                if(!r.isForMainFrame()&&(to.startsWith("blob:")||to.startsWith("data:")||to.equals("about:blank")))return false;
-                blocked.incrementAndGet();if(r.isForMainFrame())toast("Abertura de aplicativo externo bloqueada");return true;
+                if(!main&&(to.startsWith("blob:")||to.startsWith("data:")||to.equals("about:blank")))return false;
+                blocked.incrementAndGet();if(main)toast("Abertura de aplicativo externo bloqueada");return true;
             }
-            if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();if(r.isForMainFrame())lastIssue="Endereço bloqueado por filtro: "+Urls.host(to);return true;}
-            if(!r.isForMainFrame())return false;
+            if(shield&&filters.blocks(to,currentPage)){blocked.incrementAndGet();if(main)lastIssue="Endereço bloqueado por filtro: "+Urls.host(to);return true;}
+            if(!main)return false;
             boolean trusted=explicitlyAllowed(to);
-            boolean gesture=r.hasGesture()&&!r.isRedirect();
+            boolean gesture=userGesture&&!redirect;
+            if(shield&&!trusted&&gesture&&Urls.requiresExternalConfirmation(currentPage,to)){blocked.incrementAndGet();lastIssue="Navegação externa aguardando confirmação: "+Urls.host(to);confirmExternal(to);return true;}
             if(!shield||Urls.navigationAllowed(currentPage,to,gesture,trusted,false)){applySiteSettings(to);return false;}
             blocked.incrementAndGet();
             lastIssue="Redirecionamento não solicitado bloqueado: "+Urls.host(to);
@@ -183,13 +192,14 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         }
         @Override public void onPageStarted(WebView v,String url,Bitmap b){
             if(v!=web)return;
-            if(Urls.web(url)){pageLoading=true;applySiteSettings(url);currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
+            if(Urls.web(url)){pageLoading=true;legacyGestureUntil=0;applySiteSettings(url);currentPage=url;allowedOnce="";allowedUntil=0;tabs.get(active).url=url;blocked.set(0);popupCount=0;if(pageTitle!=null)pageTitle.setText(Urls.host(url));}
         }
         @Override public void onPageFinished(WebView v,String url){
             if(v!=web||!Objects.equals(url,v.getUrl()))return;
             if(Urls.web(url)){icons.fetchVisited(url);currentPage=url;Tab t=tabs.get(active);t.url=url;t.title=v.getTitle()==null?Urls.host(url):v.getTitle();if(pageTitle!=null)pageTitle.setText(t.title);store.visit(t.title,url);}
-            pageLoading=false;if("Carregando…".equals(lastIssue))lastIssue="Página carregada";if(shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);CookieManager.getInstance().flush();
+            pageLoading=false;if("Carregando…".equals(lastIssue))lastIssue="Página carregada";if(shield&&Urls.web(url))v.evaluateJavascript(shieldSource(),null);CookieManager.getInstance().flush();if(Urls.youtubeHost(Urls.host(url)))ui.postDelayed(()->checkYoutube(v,url),3000);
         }
+        @Override public void onReceivedError(WebView v,int errorCode,String description,String failingUrl){if(Build.VERSION.SDK_INT<23&&v==web){pageLoading=false;lastIssue="Falha de carregamento ("+errorCode+"): "+description;}}
         @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
             if(v==web&&r.isForMainFrame()){pageLoading=false;lastIssue="Falha de carregamento ("+e.getErrorCode()+"): "+e.getDescription();if(foreground&&!atHome)toast("Página não carregou. Menu → Diagnóstico.");}
         }
@@ -232,7 +242,8 @@ public final class MainActivity extends Activity implements HomeView.Actions {
         if(ix>=0){WebHistoryItem item=list.getItemAtIndex(ix);if(item!=null&&Urls.web(item.getUrl())){applySiteSettings(item.getUrl());authorize(item.getUrl());}}
         web.goBack();
     }
-    private void pauseMedia(){if(web!=null)web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);}
+    private void pauseMedia(){if(web!=null)web.evaluateJavascript("(function(){var a=document.querySelectorAll('video,audio');for(var i=0;i<a.length;i++)a[i].pause();})()",null);}
+    private void checkYoutube(WebView v,String url){if(v!=web||atHome||!url.equals(v.getUrl()))return;v.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||'').toLowerCase();return /confirm you.re not a bot|confirme que voc[eê] n[aã]o [eé] um rob[oô]|sign in to confirm/.test(t);})()",value->{if(v==web&&url.equals(v.getUrl())&&"true".equals(value)){lastIssue="YouTube solicitou verificação de conta. O servidor não autorizou a reprodução; use o acesso oficial se necessário.";}});}
     private void hibernate(boolean snapshot){
         exitFullscreen();if(web==null)return;pauseMedia();Tab t=tabs.get(active);
         if(Urls.web(web.getUrl()==null?"":web.getUrl()))t.url=web.getUrl();
@@ -259,7 +270,7 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             try{Intent consent=android.net.VpnService.prepare(this);if(consent!=null)startActivityForResult(consent,702);else startVpn();}catch(Exception e){toast("VPN não disponível neste Fire OS");}
         }).setNegativeButton("Cancelar",null).show();
     }
-    private void startVpn(){try{startForegroundService(new Intent(this,DnsVpnService.class));toast("Iniciando proteção DNS…");}catch(Exception e){toast("Não foi possível iniciar a VPN");}}
+    private void startVpn(){try{if(Build.VERSION.SDK_INT>=26)startForegroundService(new Intent(this,DnsVpnService.class));else startService(new Intent(this,DnsVpnService.class));toast("Iniciando proteção DNS…");}catch(Exception e){toast("Não foi possível iniciar a VPN");}}
     @Override public void address(){editText("Endereço ou pesquisa",atHome?"":tabs.get(active).url,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,s->{if(!s.trim().isEmpty())navigate(Urls.address(s));});}
     private interface Value{void set(String s);}
     private void editText(String title,String initial,int type,Value callback){
@@ -304,8 +315,11 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     }
     private void diagnostic(){
         if(web==null)return;
+        WebView target=web;target.evaluateJavascript("(function(){var v=document.querySelector('video');return JSON.stringify({videos:document.querySelectorAll('video').length,frames:document.querySelectorAll('iframe').length,paused:v?v.paused:null,ready:v?v.readyState:null,error:v&&v.error?v.error.code:null});})()",value->{if(target==web&&!isFinishing()&&!isDestroyed())showDiagnostic(value);});
+    }
+    private void showDiagnostic(String media){
         String host=Urls.host(currentPage);if(host.isEmpty()){toast("Abra uma página primeiro");return;}
-        String status=lastIssue+"\n\nSite: "+host+"\nBloqueios: "+(blocked.get()+popupCount)+"\nVPN DNS: "+(DnsVpnService.active?"Ativa":"Inativa")+" ("+DnsVpnService.lastStatus+")"+"\nCompatibilidade do player: "+(host.equals(compatHost)?"Ativa":"Inativa");
+        String status=lastIssue+"\n\nAndroid API: "+Build.VERSION.SDK_INT+"\nSite: "+host+"\nPlayer HTML5: "+media+"\nBloqueios: "+(blocked.get()+popupCount)+"\nVPN DNS: "+(DnsVpnService.active?"Ativa":"Inativa")+" ("+DnsVpnService.lastStatus+")"+"\nCompatibilidade do player: "+(host.equals(compatHost)?"Ativa":"Inativa");
         AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Diagnóstico da página").setMessage(status).setNegativeButton("Fechar",null).setPositiveButton("Recarregar",(a,b)->{lastIssue="Carregando…";web.reload();});
         d.setNeutralButton("Compatibilidade do player",(a,b)->new AlertDialog.Builder(this).setTitle("Compatibilidade só neste site").setMessage("Permite cookies de terceiros e reduz a filtragem visual neste domínio. O bloqueio de rede e de janelas novas permanece ativo. Desative se não for necessário.").setNegativeButton("Cancelar",null).setPositiveButton(host.equals(compatHost)?"Desativar":"Ativar",(x,y)->{compatHost=host.equals(compatHost)?"":host;configureShield();applySiteSettings(currentPage);web.reload();}).show());d.show();
     }
@@ -341,16 +355,17 @@ public final class MainActivity extends Activity implements HomeView.Actions {
             return true;
         }
         if(!atHome&&web!=null){
+            if(!pointerMode&&(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER)&&e.getAction()==KeyEvent.ACTION_UP)legacyGestureUntil=SystemClock.elapsedRealtime()+650;
             if(k==KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE||k==KeyEvent.KEYCODE_MEDIA_PLAY||k==KeyEvent.KEYCODE_MEDIA_PAUSE||k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||k==KeyEvent.KEYCODE_MEDIA_REWIND){
                 if(e.getAction()==KeyEvent.ACTION_DOWN){
                     String action=k==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD?"v.currentTime+=10":k==KeyEvent.KEYCODE_MEDIA_REWIND?"v.currentTime=Math.max(0,v.currentTime-10)":k==KeyEvent.KEYCODE_MEDIA_PLAY?"v.play()":k==KeyEvent.KEYCODE_MEDIA_PAUSE?"v.pause()":"v.paused?v.play():v.pause()";
-                    web.evaluateJavascript("(function(){let a=[...document.querySelectorAll('video,audio')];let v=a.find(x=>!x.paused)||a[0];if(v){"+action+"}})()",null);
+                    web.evaluateJavascript("(function(){var a=document.querySelectorAll('video,audio'),v=a[0];for(var i=0;i<a.length;i++)if(!a[i].paused){v=a[i];break;}if(v){"+action+"}})()",null);
                 }return true;
             }
             if(pointerMode&&pointer!=null){
                 boolean dir=k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN||k==KeyEvent.KEYCODE_DPAD_LEFT||k==KeyEvent.KEYCODE_DPAD_RIGHT;
                 if(dir){if(e.getAction()==KeyEvent.ACTION_DOWN)pointer.move(k,e.getRepeatCount(),fullView!=null?fullView:web);return true;}
-                if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP){pointer.click(fullView!=null?fullView:web);}return true;}
+                if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){if(e.getAction()==KeyEvent.ACTION_UP){legacyGestureUntil=SystemClock.elapsedRealtime()+650;pointer.click(fullView!=null?fullView:web);}return true;}
             }else if(k==KeyEvent.KEYCODE_DPAD_DOWN&&e.getAction()==KeyEvent.ACTION_DOWN&&toolbar!=null&&toolbar.hasFocus()){
                 pointerMode=true;pointer.setVisibility(View.VISIBLE);web.requestFocus();return true;
             }
@@ -367,5 +382,5 @@ public final class MainActivity extends Activity implements HomeView.Actions {
     @Override protected void onStop(){foreground=false;pauseMedia();if(web!=null){web.onPause();web.pauseTimers();}CookieManager.getInstance().flush();super.onStop();}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=TRIM_MEMORY_RUNNING_LOW){for(int i=0;i<tabs.size();i++)if(i!=active)tabs.get(i).snapshot=null;measure(false);if(atHome)hibernate(false);}}
     @Override protected void onSaveInstanceState(Bundle b){ArrayList<String> urls=new ArrayList<>();for(Tab t:tabs)urls.add(t.url);b.putStringArrayList("urls",urls);b.putInt("active",active);b.putBoolean("home",atHome);super.onSaveInstanceState(b);}
-    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);hibernate(false);filters.close();cache.close();updater.close();icons.close();super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);if(externalDialog!=null)externalDialog.dismiss();hibernate(false);filters.close();cache.close();updater.close();icons.close();super.onDestroy();}
 }

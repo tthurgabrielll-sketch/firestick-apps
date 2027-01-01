@@ -38,7 +38,7 @@ final class BookmarkStore {
     void move(int index,int delta){int dest=index+delta;if(index>=0&&index<favorites.size()&&dest>=0&&dest<favorites.size()){Collections.swap(favorites,index,dest);save("favorites",favorites);}}
     void delete(int index){if(index>=0&&index<favorites.size()){favorites.remove(index);save("favorites",favorites);}}
     void visit(String title,String url){
-        if(!Urls.web(url))return;history.removeIf(i->i.url.equals(url));history.add(0,new Item(title==null||title.isEmpty()?Urls.host(url):title,url));while(history.size()>100)history.remove(history.size()-1);save("history",history);
+        if(!Urls.web(url))return;for(Iterator<Item> it=history.iterator();it.hasNext();)if(it.next().url.equals(url))it.remove();history.add(0,new Item(title==null||title.isEmpty()?Urls.host(url):title,url));while(history.size()>100)history.remove(history.size()-1);save("history",history);
     }
     void clearHistory(){history.clear();save("history",history);}
 }

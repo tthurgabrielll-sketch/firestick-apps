@@ -30,7 +30,7 @@ final class FilterEngine {
         if(!valid(h)||p.length()<4)return;
         if(p.contains("*")||p.contains("^")){
             // Host ancorado e padrões simples com no máximo um curinga. Sem regex fornecida por terceiros.
-            if(p.chars().filter(ch->ch=='*').count()>1||p.startsWith("/*")||p.contains("**"))return;
+            if(stars(p)>1||p.startsWith("/*")||p.contains("**"))return;
             StringBuilder regex=new StringBuilder("^");StringBuilder literal=new StringBuilder();
             for(char ch:p.toCharArray()){
                 if(ch=='*'||ch=='^'){
@@ -40,12 +40,14 @@ final class FilterEngine {
             }
             if(literal.length()>0)regex.append(java.util.regex.Pattern.quote(literal.toString()));
             Map<String,List<java.util.regex.Pattern>> map=ex?wildAllow:tp?wildThird:wild;
-            List<java.util.regex.Pattern> rules=map.computeIfAbsent(h,k->new ArrayList<>());
+            List<java.util.regex.Pattern> rules=items(map,h);
             if(rules.size()<256){rules.add(java.util.regex.Pattern.compile(regex.toString()));count++;}
             return;
         }
-        (ex?exceptions:tp?thirdPaths:paths).computeIfAbsent(h,k->new ArrayList<>()).add(p);count++;
+        items(ex?exceptions:tp?thirdPaths:paths,h).add(p);count++;
     }
+    private static int stars(String p){int n=0;for(int i=0;i<p.length();i++)if(p.charAt(i)=='*')n++;return n;}
+    private static <T> List<T> items(Map<String,List<T>> m,String h){List<T> a=m.get(h);if(a==null){a=new ArrayList<>();m.put(h,a);}return a;}
     private static boolean valid(String h){return h.length()<254&&h.matches("[a-z0-9][a-z0-9.-]*\\.[a-z0-9-]+")&&!h.contains("..");}
     private static boolean contains(Set<String> list,String h){for(String k=h;!k.isEmpty();){if(list.contains(k))return true;int i=k.indexOf('.');if(i<0)break;k=k.substring(i+1);}return false;}
     private static boolean pathMatches(Map<String,List<String>> rules,String host,String path){for(String h=host;!h.isEmpty();){List<String> a=rules.get(h);if(a!=null)for(String p:a)if(path.startsWith(p))return true;int i=h.indexOf('.');if(i<0)break;h=h.substring(i+1);}return false;}

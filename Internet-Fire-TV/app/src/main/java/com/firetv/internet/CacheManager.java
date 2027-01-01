@@ -14,25 +14,27 @@ final class CacheManager {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy=new AtomicBoolean();
     volatile long cacheBytes,profileBytes,quotaUsage;
+    private static boolean isLink(File f){try{return android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode);}catch(android.system.ErrnoException e){return false;}}
+    interface CanClear{boolean getAsBoolean();}
     interface Callback{void measured(boolean cleared);}
     CacheManager(Context c){root=new File(c.getApplicationInfo().dataDir,"app_webview");cache=c.getCacheDir();}
     private static long size(File f){
-        if(java.nio.file.Files.isSymbolicLink(f.toPath()))return 0;
+        if(isLink(f))return 0;
         if(f.isFile())return f.length();
         long n=0;File[] children=f.listFiles();if(children!=null)for(File child:children)n+=size(child);return n;
     }
     private static long webCache(File dir){
-        if(java.nio.file.Files.isSymbolicLink(dir.toPath()))return 0;
+        if(isLink(dir))return 0;
         if(!dir.isDirectory())return 0;
         String name=dir.getName();
         if(name.equals("Cache")||name.equals("Code Cache")||name.equals("GPUCache")||name.equals("DawnCache")||name.equals("CacheStorage"))return size(dir);
         long n=0;File[] a=dir.listFiles();if(a!=null)for(File f:a)if(f.isDirectory())n+=webCache(f);return n;
     }
     private static void cleanOwn(File f){
-        if(java.nio.file.Files.isSymbolicLink(f.toPath())){f.delete();return;}
+        if(isLink(f)){f.delete();return;}
         File[] a=f.listFiles();if(a!=null)for(File child:a)cleanOwn(child);f.delete();
     }
-    void check(WebView view,boolean forced,java.util.function.BooleanSupplier canClear,Callback callback){
+    void check(WebView view,boolean forced,CanClear canClear,Callback callback){
         if(worker.isShutdown()||!busy.compareAndSet(false,true))return;
         // Quota é estimativa de armazenamento de origem, não tamanho de cache.
         try{WebStorage.getInstance().getOrigins(origins->{long total=0;for(Object o:origins.values())if(o instanceof WebStorage.Origin)total+=((WebStorage.Origin)o).getUsage();quotaUsage=total;});}catch(RuntimeException ignored){}

@@ -45,6 +45,14 @@ final class Urls {
         }catch(Exception ignored){}
         return false;
     }
+    static boolean requiresExternalConfirmation(String from,String to){
+        String a=host(from),b=host(to);
+        if(a.isEmpty()||b.isEmpty()||sameSite(from,to))return false;
+        if(youtubeHost(a)&&(youtubeHost(b)||b.equals("consent.google.com")||b.equals("accounts.google.com")))return false;
+        // User-clicked search results and Google's own authentication links stay usable.
+        if(googleNavigationHost(a))return false;
+        return true;
+    }
     static boolean navigationAllowed(String from,String to,boolean gesture,boolean trusted,boolean blocked){
         if(!web(to)||blocked)return false;
         if(trusted||gesture)return true;

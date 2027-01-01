@@ -56,21 +56,22 @@ final class CentralUpdater {
     private void install(){
         if(!ready||!output().isFile())return;
         try{
-            if(!a.getPackageManager().canRequestPackageInstalls()){
+            if(android.os.Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){
                 a.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())),701);return;
             }
             Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("content://com.firetv.internet.update/Internet.apk"));i.setDataAndType(i.getData(),"application/vnd.android.package-archive");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);a.startActivity(i);
         }catch(Exception e){new AlertDialog.Builder(a).setMessage("Instalador indisponível. Permita instalações do Internet nas configurações do Fire TV.").setPositiveButton("OK",null).show();}
     }
-    void permissionResult(){if(ready&&a.getPackageManager().canRequestPackageInstalls())install();}
+    void permissionResult(){if(ready&&(android.os.Build.VERSION.SDK_INT<26||a.getPackageManager().canRequestPackageInstalls()))install();}
     private void verify(File f,int code)throws Exception{
         PackageManager pm=a.getPackageManager();
-        PackageInfo p=pm.getPackageArchiveInfo(f.getAbsolutePath(),PackageManager.GET_SIGNING_CERTIFICATES);
-        PackageInfo own=pm.getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+        int flags=android.os.Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+        PackageInfo p=pm.getPackageArchiveInfo(f.getAbsolutePath(),flags);
+        PackageInfo own=pm.getPackageInfo(a.getPackageName(),flags);
         if(p==null||!a.getPackageName().equals(p.packageName)||p.versionCode!=code||p.versionCode<=own.versionCode||p.applicationInfo==null||(p.applicationInfo.flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0)throw new IOException("Pacote/versão inválidos");
         if(!CERT.equals(cert(p))||!CERT.equals(cert(own)))throw new IOException("Certificado diferente da Central. Não será instalado.");
     }
-    private static String cert(PackageInfo p)throws Exception{if(p.signingInfo==null)return "";android.content.pm.Signature[] s=p.signingInfo.getApkContentsSigners();return s.length==1?hex(MessageDigest.getInstance("SHA-256").digest(s[0].toByteArray())):"";}
+    private static String cert(PackageInfo p)throws Exception{android.content.pm.Signature[] s=android.os.Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;return s!=null&&s.length==1?hex(MessageDigest.getInstance("SHA-256").digest(s[0].toByteArray())):"";}
     private static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.ROOT,"%02x",x&255));return s.toString();}
     private static HttpURLConnection connect(String raw)throws IOException{
         URL u=new URL(raw);

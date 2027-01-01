@@ -59,10 +59,11 @@ public final class DnsVpnService extends VpnService {
     }
     private void notification(){
         NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Proteção DNS do Internet",NotificationManager.IMPORTANCE_LOW));
+        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Proteção DNS do Internet",NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,DnsVpnService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Internet • Proteção DNS").setContentText("VPN local apenas do navegador").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Desativar",stop).build()).build();
+        Notification.Builder nb=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+        Notification n=nb.setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Internet • Proteção DNS").setContentText("VPN local apenas do navegador").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Desativar",stop).build()).build();
         startForeground(102,n);
     }
     private void readLoop(){
@@ -95,7 +96,7 @@ public final class DnsVpnService extends VpnService {
     }
     private Network underlying(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);if(cm==null)return null;
-        Network activeNetwork=cm.getActiveNetwork();if(usable(cm,activeNetwork))return activeNetwork;
+        Network activeNetwork=Build.VERSION.SDK_INT>=23?cm.getActiveNetwork():null;if(usable(cm,activeNetwork))return activeNetwork;
         Network fallback=null;for(Network n:cm.getAllNetworks())if(usable(cm,n)){NetworkCapabilities c=cm.getNetworkCapabilities(n);if(c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))return n;if(fallback==null)fallback=n;}return fallback;
     }
     private static boolean usable(ConnectivityManager cm,Network n){if(n==null)return false;NetworkCapabilities c=cm.getNetworkCapabilities(n);return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);}
@@ -105,7 +106,7 @@ public final class DnsVpnService extends VpnService {
         try{
             // Numeric address avoids recursive DNS lookup. Platform TLS certificate verification remains enabled.
             Network network=underlying();if(network==null)return null;
-            conn=(HttpsURLConnection)network.openConnection(new URL("https://"+ip+"/dns-query"),Proxy.NO_PROXY);
+            conn=(HttpsURLConnection)(Build.VERSION.SDK_INT>=23?network.openConnection(new URL("https://"+ip+"/dns-query"),Proxy.NO_PROXY):network.openConnection(new URL("https://"+ip+"/dns-query")));
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(2000);conn.setReadTimeout(2000);
             conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setUseCaches(false);
             conn.setRequestProperty("Accept","application/dns-message");conn.setRequestProperty("Content-Type","application/dns-message");

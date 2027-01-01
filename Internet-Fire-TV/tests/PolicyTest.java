@@ -63,6 +63,11 @@ public class PolicyTest {
         byte[] bad=nx.clone();bad[13]='z';ok(!p.validResponse(bad));bad=nx.clone();bad[bad.length-1]=2;ok(!p.validResponse(bad));ok(!p.validResponse(java.util.Arrays.copyOf(nx,12)));
         byte[] tcp=new byte[40];tcp[0]=0x45;tcp[9]=6;tcp[16]=10;tcp[17]=111;tcp[19]=1;DnsPacket.put(tcp,22,53);ok(DnsPacket.tcpDns(tcp,tcp.length));ok(!DnsPacket.tcpDns(tcp,3));
         byte[] probe=DnsPacket.probe();ok(!DnsPacket.validProbe(probe));probe=java.util.Arrays.copyOf(probe,probe.length+16);probe[2]=(byte)0x81;probe[3]=(byte)0x80;DnsPacket.put(probe,6,1);ok(DnsPacket.validProbe(probe));
+        ok(Urls.requiresExternalConfirmation("https://example.org/player","https://random.net/landing"));
+        ok(!Urls.requiresExternalConfirmation("https://example.org/player","https://www.example.org/watch"));
+        ok(!Urls.requiresExternalConfirmation("https://www.google.com/search","https://example.org/page"));
+        ok(!Urls.requiresExternalConfirmation("https://youtube.com/watch","https://accounts.google.com/"));
+        ok(Urls.requiresExternalConfirmation("https://youtube.com/watch","https://fake-login.example/"));
         System.out.println("PASS: "+checks+" testes de política");
     }
 }

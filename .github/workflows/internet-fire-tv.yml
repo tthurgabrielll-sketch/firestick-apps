@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +42,39 @@ jobs:
           name: internet-unsigned
           path: Internet-Fire-TV/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+      - name: Checar metadados do APK e preparar teste
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK=Internet-Fire-TV/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/aapt2" dump badging "$APK" | tee badging.txt
+          grep -F "sdkVersion:'22'" badging.txt
+          grep -F "targetSdkVersion:'34'" badging.txt
+          grep -F "versionCode='105'" badging.txt
+          keytool -genkeypair -keystore /tmp/audit-key.jks -storepass audit123 -keypass audit123 -alias audit -dname CN=Audit -keyalg RSA -keysize 2048 -validity 2
+          "$BT/zipalign" -f -p 4 "$APK" /tmp/audit-aligned.apk
+          "$BT/apksigner" sign --ks /tmp/audit-key.jks --ks-key-alias audit --ks-pass pass:audit123 --out candidate.apk /tmp/audit-aligned.apk
+          "$BT/apksigner" verify --min-sdk-version 22 --verbose candidate.apk
+          base64 -d Internet-Fire-TV/tests/audit-clip.b64 > audit-clip.mp4
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Instalação e player em Android API 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 25
+          target: google_apis
+          arch: x86_64
+          profile: Nexus 6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: AUDIT_APK=candidate.apk OFFLINE_ONLY=1 python3 Internet-Fire-TV/tests/device-audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internet-105-compatibility-audit
+          path: audit-results/
+          if-no-files-found: warn
       - name: Preparar candidato alinhado
         env:
           GH_TOKEN: ${{ github.token }}
