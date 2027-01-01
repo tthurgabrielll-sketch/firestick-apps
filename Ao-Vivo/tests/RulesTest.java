@@ -40,6 +40,15 @@ public final class RulesTest {
         ok(Rules.suspiciousFile("/foto.jpg.apk")&&!Rules.suspiciousFile("/update.apk"));
         ok(Rules.sensitive("https://e.com/?access_token=1"));
         ok(!Rules.sensitive("https://e.com/watch?v=1"));
+        String sha="8f173372af6bc7853850f0c7238cc2d74b07218e12a2fb22477fbc9c4c4d14d8";
+        String tag="central-ao-vivo-240/Ao-Vivo-240.apk";
+        ok(UpdatePolicy.manifest(240,sha,tag,"2.4.0",1000,UpdatePolicy.PACKAGE,UpdatePolicy.PIN));
+        ok(!UpdatePolicy.manifest(240,sha,tag,"2.4.0",1000,"br.navegador.voz.beta23",UpdatePolicy.PIN));
+        ok(!UpdatePolicy.manifest(240,sha,tag,"2.4.0",1000,UpdatePolicy.PACKAGE,sha));
+        ok(!UpdatePolicy.manifest(240,sha,"https://outro.test/arquivo.apk","2.4.0",1000,UpdatePolicy.PACKAGE,UpdatePolicy.PIN));
+        ok(!UpdatePolicy.manifest(241,sha,tag,"2.4.0",1000,UpdatePolicy.PACKAGE,UpdatePolicy.PIN));
+        ok(!UpdatePolicy.manifest(240,"xx",tag,"2.4.0",1000,UpdatePolicy.PACKAGE,UpdatePolicy.PIN));
+        ok(!UpdatePolicy.manifest(240,sha,tag,"2.4.0",999999999,UpdatePolicy.PACKAGE,UpdatePolicy.PIN));
         System.out.println("Verificações OK: "+checks+" • base indexada em "+(idx.data.length+idx.offsets.length*4)+" bytes de dados e offsets");
     }
 }
