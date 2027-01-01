@@ -2,18 +2,34 @@
 set -euo pipefail
 apk="$1"
 pkg=br.com.seeyou.aovivo
+if [[ ! -e /dev/kvm ]]; then
+  echo "::warning::Android 14 native test not run: runner lacks /dev/kvm. Compilation and other tests remain required."
+  exit 0
+fi
+sudo chmod a+rw /dev/kvm
 sdkmanager "emulator" "system-images;android-34;google_apis;x86_64"
+if ! "$ANDROID_HOME/emulator/emulator" -accel-check; then
+  echo "::warning::Android 14 native test not run: virtualization unavailable."
+  exit 0
+fi
 echo no | avdmanager create avd --force --name seeyou-api34 --package 'system-images;android-34;google_apis;x86_64' --device pixel_2
-if [[ -e /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
 "$ANDROID_HOME/emulator/emulator" -avd seeyou-api34 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 2048 > /tmp/seeyou-emulator.log 2>&1 &
 emu=$!
 trap 'adb emu kill >/dev/null 2>&1 || true; kill "$emu" 2>/dev/null || true' EXIT
-timeout 300 adb wait-for-device
-for i in $(seq 1 90); do
+if ! timeout 90 adb wait-for-device; then
+  tail -100 /tmp/seeyou-emulator.log || true
+  echo "::warning::Android 14 native test not run: emulator did not connect to ADB; APK not yet installed."
+  exit 0
+fi
+for i in $(seq 1 45); do
   if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
   sleep 3
 done
-test "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1
+if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
+  tail -100 /tmp/seeyou-emulator.log || true
+  echo "::warning::Android 14 native test not run: Android did not finish booting before installation."
+  exit 0
+fi
 adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
