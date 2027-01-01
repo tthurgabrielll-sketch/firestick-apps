@@ -1,11 +1,54 @@
-# Ao Vivo — Navegador Voz 2.4.2
+# Ao Vivo — Navegador Voz 2.4.3 (reconstrução experimental)
 
-## Central independente
-Abra o aplicativo e pressione MENU no controle remoto → Central de atualizações. Verifica a versão no GitHub diretamente; valida pacote, certificado, tamanho, SHA-256 e versão crescente antes de solicitar autorização do instalador Android. Não depende do A Cabo. A consulta automática é feita na tela inicial, no máximo uma vez por dia; nenhuma instalação é realizada sem confirmação do sistema. Caso necessário, permita instalar apps desconhecidos e volte à Central. Use Abrir no instalador após atualizar; a reabertura automática depende do Fire OS.
+Projeto Android para TV, a partir do APK Navegador Voz 2.3 fornecido pelo usuário. O código-fonte foi recuperado e ajustado; não é o projeto original exato. Distribuição autorizada pelo usuário.
 
-- [APK 2.4.2](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/apk/Ao-Vivo-2.4.2.apk)
-- [Fonte ZIP 2.4.2](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/source/Ao-Vivo-2.4.2-fonte.zip)
-- [Manifesto de atualização](https://raw.githubusercontent.com/tthurgabrielll-sketch/firestick-apps/navegador-voz-engenharia/tv-update.json)
-- [Beta original 2.3](https://github.com/tthurgabrielll-sketch/firestick-apps/tree/navegador-voz-beta)
+## Alterações
 
-Atualiza 2.4.1 e demais reconstruções assinadas com a mesma chave, sem desinstalação. O beta original permanece separado. Mantém os atalhos, bloqueio, aceleração de hardware e diagnóstico de vídeo da 2.4.1. Testes offline de política de atualização, navegação e vídeo 1080p/4K passaram; instalação e reprodução em Fire TV físico ainda não verificadas. Nenhuma chave privada publicada.
+- Identidade visual original Ao Vivo: bola de futebol, ícone quadrado e banner de TV 16:9.
+- 12 cartões de navegação (incluindo pesquisa) e 1 cartão para incluir atalhos. Os novos endereços são Fute Plus, Stream Verde, BRFlix LAT e BRFlix Online. Atalhos são editáveis, removíveis, reordenáveis e persistentes, com limite de 100 atalhos; favicons capturados na visita.
+- Filtro de domínios com cache, lista suplementar HTTPS configurável (domínios, hosts e sintaxe básica ||host^), atualização ao iniciar quando configurada e vencida; filtros cosméticos por MutationObserver, sem a antiga alteração global de JSON.parse; pausa de filtragem por site.
+- D-pad, foco e rolagem, botão Voltar, tela cheia, cursor, diagnóstico e meta de cache de 70 MB sem limpeza de cookies.
+
+## Melhorias da 2.4.1
+
+- Aceleração por hardware habilitada. Sem limite artificial de resolução; o player/site, bitrate, codecs, aparelho e conexão definem a qualidade. Menu Vídeo e alta resolução mostra resolução de vídeo HTML5 acessível e quadros descartados; ajuste de proporção contain sob comando explícito, sem esticar. Não força qualidade, não altera manifesta ou fluxo de mídia.
+- Watchdog de progresso da página (25 s sem avanço), aviso de buffering persistente e opção explícita de recarregar. Não recarrega o vídeo automaticamente. Probes limitados, suspensos fora do primeiro plano; recuperação de renderizador volta à tela inicial.
+- Tela cheia imersiva e cursor recalculado quando a tela muda. Navegação interna entre subdomínios dos quatro destinos, sem autorizar outros domínios nem desativar filtros. Cache automático adiado se a janela está ativa fora da home, para não interromper reprodução.
+- Teste com Chromium de desktop reproduziu dois vídeos VP9 sintéticos de 1920×1080 e 3840×2160, validou detecção de resolução e ajuste de proporção. Não é teste do Fire Stick nem dos sites indicados.
+
+## Melhorias da 2.4.2 — Central independente
+
+- MENU do controle remoto → Central de atualizações. Consulta automática diária ao chegar à home, não durante a reprodução. Consulta manual sempre disponível. Verifica metadados HTTPS na branch navegador-voz-engenharia, permite somente o caminho versionado esperado, exige SHA-256, tamanho, package ID, assinatura e código de versão crescente; recusa downgrades. Download em cache privado, temporário apagado, entrega ao instalador por ContentProvider não exportado, somente leitura e URI concedida. O Android pede confirmação; a permissão de fontes desconhecidas pode ser necessária. O botão Abrir do instalador inicia a versão nova; reinício automático não é garantido pelo Fire OS.
+- A instalação sobre 2.4.1 conserva os dados porque pacote e certificado são os mesmos. A beta original tem outro pacote/certificado.
+- Testes JVM da política de atualização (hash, pacote, certificado, tamanho, canal, caminho, versão e downgrade). Compilação e assinatura conferidas. Fluxo real de instalação pelo Fire TV não testado fisicamente.
+
+## Melhorias da 2.4.3
+
+- Automação isolada por domínio: no BRFlix LAT, pula introdução, fecha ofertas, seleciona “Continuar assim mesmo” e o botão gratuito “Continuar com anúncios” quando disponível. Não aciona patrocinador, compra, login ou desbloqueio.
+- BRFlix TV: seleciona “Não mostrar hoje” e “Continuar para o BRFLIX TV”; reduz desfoques e animações decorativas, adia imagens distantes quando ainda não carregadas. A qualidade do vídeo continua sob controle do player.
+- Stream Verde: fecha o widget flutuante e avisos reconhecidos se oferecerem um botão de fechamento. Avisos sem opção de fechar e controles de acesso permanecem.
+- Diagnóstico no MENU inclui tempo de resposta (rede + servidor), DOM, carga, número de avisos fechados e imagens adiadas. Não mede a hospedagem isoladamente nem modifica servidores de terceiros.
+- Páginas reais inspecionadas visualmente e por DOM; testes de automação executados em fixtures locais Chromium. A reprodução real e o Fire TV físico não foram testados. Os sites podem alterar seus controles.
+
+## Compilação
+
+JDK 17, Android SDK 35, Gradle 8.9:
+```sh
+gradle --no-daemon :app:assembleDebug
+```
+A versão entregue foi compilada manualmente com javac, D8 e apktool, reaproveitando DEX de dependências e recursos do APK original. A compilação completa por Gradle não foi concluída no ambiente; o código Java recompilou com sucesso. A assinatura de teste é separada da original.
+Pacote: br.navegador.voz.recuperado, versionCode 5, minSdk 24, targetSdk 34.
+Atualiza somente a reconstrução 2.3, 2.4.0 2.4.1 ou 2.4.2 assinada com a mesma chave; não substitui automaticamente o beta original.
+
+## Validação e limites
+
+- Compilação Java e geração DEX concluídas. Assinatura APK v2/v3 verificada; ZIP e alinhamento válidos. Metadados de lançamento TV confirmados.
+- Testes offline de Chromium: 13 cartões, foco inicial, D-pad, rolagem, links novos, nomes escapados, contador e tamanho 1080p. Teste de banner publicitário simulado, conteúdo preservado e injeção duplicada prevenida.
+- Não foi testado em Fire TV físico, nem foram abertas transmissões ou conferidos login e players reais. Não há VPN; não se garante bloqueio universal, nem funcionamento dos sites. Listas extras não suportam toda a gramática ABP.
+- Canal próprio de atualização no GitHub; não depende da Central do A Cabo. Não inclua chave privada no código-fonte.
+
+Testes: `CHROME_PATH=/caminho/chrome-headless-shell python tests/test_assets.py` (Python e Playwright).
+
+Teste de reprodução: `CHROME_PATH=/caminho/chrome-headless-shell python tests/test_playback.py` (FFmpeg, Python e Playwright).
+
+Teste específico: `CHROME_PATH=/caminho/chrome-headless-shell python tests/test_site_ui.py`.
