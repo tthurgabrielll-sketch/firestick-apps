@@ -182,10 +182,15 @@ public final class MainActivity extends Activity {
         if(!syncing&&hub.apk().exists())box.setPositiveButton("Instalar",(d,w)->updates.execute(()->{
             boolean ok=hub.ready();ui.post(()->{if(!destroyed&&!background){if(ok)hub.install(this);else sync(true);}});
         }));
-        Button apps=button("Navegador Voz • Beta",()->{});
+        LinearLayout apps=linear(LinearLayout.VERTICAL);
+        Button aoVivo=button("Ao Vivo • Navegador",()->{});
+        Button beta=button("Navegador Voz • Beta original",()->{});
+        apps.addView(aoVivo,new LinearLayout.LayoutParams(-1,dp(48)));
+        apps.addView(beta,new LinearLayout.LayoutParams(-1,dp(48)));
         box.setView(apps);
         AlertDialog dialog=box.create();
-        apps.setOnClickListener(v->{dialog.dismiss();new BrowserBeta(this).open();});
+        aoVivo.setOnClickListener(v->{dialog.dismiss();new BrowserAoVivo(this).open();});
+        beta.setOnClickListener(v->{dialog.dismiss();new BrowserBeta(this).open();});
         dialog.show();
     }
     void problem(String path,String label,String reason){
