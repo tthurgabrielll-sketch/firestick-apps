@@ -75,6 +75,11 @@ def screen():
             if root.tag=="hierarchy" and len(list(root.iter("node")))>2: return root
         except (ET.ParseError,subprocess.CalledProcessError): pass
         time.sleep(1)
+        if attempt==1:
+            subprocess.run(["adb","shell","dumpsys","window","windows"],stdout=open("/tmp/acabo-windows.log","w"))
+            print([x for x in open("/tmp/acabo-windows.log") if "mCurrentFocus" in x or "mFocusedApp" in x])
+            subprocess.run(["adb","shell","input","keyevent","22"],check=True)
+    shot("A-Cabo-janela.png")
     raise AssertionError("No current Android accessibility tree")
 def shot(name):
     with open(name,"wb") as f: subprocess.run(["adb","exec-out","screencap","-p"],stdout=f,check=True)
@@ -124,7 +129,11 @@ assert names.index("Globo SP")<names.index("Globo RJ")<names.index("Globo MG"),"
 tap(root,"Favoritos");time.sleep(1);root=screen();names=[n.get("text","") for n in root.iter("node")];print("Favorites:",names)
 assert "Globo SP" in names and "Canal Teste" not in names,"prioritized favorites only"
 subprocess.run(["adb","shell","input","keyevent","82"],check=True)
-time.sleep(.6);root=screen()
+time.sleep(.7)
+shot("A-Cabo-menu.png")
+# Synchronize the active accessibility window after switching from tap to D-pad.
+subprocess.run(["adb","shell","input","keyevent","21"],check=True)
+time.sleep(.5);root=screen()
 diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic:",diagnostic);shot("A-Cabo-diagnostico.png")
 assert "Diagnóstico de canais" in diagnostic and any("vídeo confirmado" in x for x in diagnostic),"device-local diagnosis"
 assert any("9 canais" in x for x in diagnostic),"synthetic catalog isolated from external Central"

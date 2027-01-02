@@ -33,7 +33,14 @@ final class Diagnostics {
           .setPositiveButton("Ver emissoras",(d,w)->new AlertDialog.Builder(a).setTitle("Favoritos, confirmados e suspensos").setItems(names,(x,i)->detail(report.get(i))).setNegativeButton("Voltar",(x,i)->open()).show())
           .setNeutralButton(a.confirmedOnly?"Mostrar todos":"Só confirmados",(d,w)->{a.confirmedOnly=!a.confirmedOnly;if(a.lounge!=null)a.lounge.live(false);a.renderChannels();a.updateCount();if(a.confirmedOnly&&a.visible.isEmpty())Toast.makeText(a,"Nenhum canal confirmado ainda. Volte ao diagnóstico para mostrar todos.",Toast.LENGTH_LONG).show();})
           .setNegativeButton("Fechar",null);
-        dialog.show();
+        AlertDialog window=dialog.create();
+        window.setOnShowListener(d->{
+            android.widget.Button detail=window.getButton(AlertDialog.BUTTON_POSITIVE);
+            detail.requestFocus();
+            detail.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+            android.util.Log.i("ACabo","Diagnostics opened");
+        });
+        window.show();
     }
     void detail(M3u.Channel c){
         String msg=a.availability.state(c)+"\n"+a.availability.usable(c)+" de "+c.streams.size()+" fontes disponíveis para testar";

@@ -489,9 +489,15 @@ public final class MainActivity extends Activity {
     }
     void next(int delta){long now=android.os.SystemClock.elapsedRealtime();if(now-lastZap<250)return;lastZap=now;cancelAutoTune();if(playingList.isEmpty())return;for(int n=0;n<playingList.size();n++){current=(current+delta+playingList.size())%playingList.size();if(!availability.hidden(playingList.get(current))){prepareCandidates();tune();return;}}closePlayer();}
     void closePlayer(){ui.removeCallbacks(reconnect);waitingNetwork=false;activeCandidate=null;frameReady=false;cancelAutoTune();releasePlayer();if(hideOverlay!=null)ui.removeCallbacks(hideOverlay);if(video!=null)root.removeView(video);video=null;overlay=null;playerView=null;if(anchor.getChildCount()>0)anchor.getChildAt(0).setVisibility(View.VISIBLE);playing=false;full=false;home.setVisibility(View.VISIBLE);renderChannels();rows.requestFocus();immersive();}
-    @Override public boolean dispatchKeyEvent(KeyEvent e){if(!full&&e.getAction()==KeyEvent.ACTION_DOWN&&section.equals("channels")&&home.getVisibility()==View.VISIBLE){
+    @Override public boolean dispatchKeyEvent(KeyEvent e){if(!full&&section.equals("channels")&&home.getVisibility()==View.VISIBLE&&e.getKeyCode()==KeyEvent.KEYCODE_MENU){
+            // Consume the entire key sequence in the same window. Open after key-up
+            // so the new dialog never inherits half a Menu press.
+            if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled())
+                ui.post(()->{if(!destroyed&&!background&&!isFinishing()&&hasWindowFocus())diagnostic();});
+            return true;
+        }
+        if(!full&&e.getAction()==KeyEvent.ACTION_DOWN&&section.equals("channels")&&home.getVisibility()==View.VISIBLE){
             int key=e.getKeyCode();
-            if(key==KeyEvent.KEYCODE_MENU){if(e.getRepeatCount()==0)diagnostic();return true;}
             if(rows.hasFocus()&&!visible.isEmpty()&&(key==KeyEvent.KEYCODE_MEDIA_FAST_FORWARD||key==KeyEvent.KEYCODE_MEDIA_REWIND||key==KeyEvent.KEYCODE_CHANNEL_UP||key==KeyEvent.KEYCODE_CHANNEL_DOWN)){
                 int step=Math.max(1,rows.getLastVisiblePosition()-rows.getFirstVisiblePosition());
                 int sign=key==KeyEvent.KEYCODE_MEDIA_REWIND||key==KeyEvent.KEYCODE_CHANNEL_DOWN?-1:1;
