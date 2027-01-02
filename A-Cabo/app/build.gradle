@@ -2,12 +2,13 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.acabo.tv'
     compileSdk 35
+    buildToolsVersion "35.0.0"
     defaultConfig {
         applicationId 'com.acabo.tv'
         minSdk 23
         targetSdk 35
-        versionCode 17
-        versionName '2.5.2'
+        versionCode 18
+        versionName '2.6.0'
     }
     compileOptions {
         coreLibraryDesugaringEnabled true

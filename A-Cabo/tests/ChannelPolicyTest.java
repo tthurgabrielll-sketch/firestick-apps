@@ -29,6 +29,18 @@ public final class ChannelPolicyTest {
   check(channels.stream().anyMatch(c->c.name.equals("TV Regional MG")),"regional retained");
   check(Unified.combine(src,true).stream().anyMatch(e->e.kind==Unified.FILM),"VOD never removed by language rule");
   check(ChannelPolicy.rank(culture)<1000&&ChannelPolicy.rank(discovery)<1000&&ChannelPolicy.rank(tennis)<1000,"user priority names");
+  M3u.Channel wrong=ch("Channel.de@HD","Live (720p)","General","","","regional.m3u8");
+  check(!ChannelPolicy.allowed(wrong),"country before variant");
+  M3u.Channel sportPt=ch("SportTV1.pt@SD","Sport TV 1","Sports","","","portugal.m3u8");
+  check(!Unified.liveKey(sportPt).equals("live:sportv 1"),"avoid merging Portugal feed with Brazilian SporTV");
+  check(!ChannelPolicy.allowed(ch("","Gazeta","16 RADIOS MUSICA","","","radio")),"no radio from mixed lists");
+  check(!ChannelPolicy.allowed(ch("","Music","General","","","radio.aac?x=1")),"audio only");
+  check(ChannelPolicy.allowed(ch("","Rádio TV","Música","","BR","radio.m3u8")),"station with video");
+  check(Unified.clean("TV Cultura [FHD] (fonte 8)").equals("TV Cultura"),"numbered fallback");
+  check(Unified.clean("Canal (818p) [Not 24/7]").equals("Canal"),"metadata");
+  check(Unified.preferred(ch("Xsports.br@SD","Xsports (576i)","Sports","","","x.m3u8")).equals("xsports"),"interlaced TV");
+  M3u.Channel dup=ch("","Globo SP [HD] (fonte 3)","TV","","","other.m3u8");
+  check(Unified.combine(Arrays.asList(new Unified.Source(17,0,Arrays.asList(bad,dup,direct))),false).get(0).channel.streams.size()==2,"variant dedup");
   // Large synthetic catalog; only live materialized in the startup index.
   List<M3u.Channel> big=new ArrayList<>();for(int i=0;i<10000;i++){M3u.Channel c=new M3u.Channel("","Filme "+i,"Drama","");c.streams.add(new M3u.Stream("https://example.invalid/movie/"+i+".mp4",Collections.emptyMap()));big.add(c);}
   check(Unified.combine(Collections.singletonList(new Unified.Source(8,1,big)),false).isEmpty(),"defer 10,000 VOD titles");

@@ -30,14 +30,15 @@ final class Lounge {
  final ScheduledExecutorService indexer=Executors.newSingleThreadScheduledExecutor();
  ScheduledFuture<?> mergeJob;
  boolean initialized,initializing,forcedAfterInit;
+ long queuedAt;
  final ThreadPoolExecutor images=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<>(20),new ThreadPoolExecutor.AbortPolicy());
- final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(6144){protected int sizeOf(String key,Bitmap b){return b.getByteCount()/1024+1;}};
+ final android.util.LruCache<String,Bitmap> cache=new android.util.LruCache<String,Bitmap>(Runtime.getRuntime().maxMemory()<170L*1024*1024?3584:6144){protected int sizeOf(String key,Bitmap b){return b.getByteCount()/1024+1;}};
  final Map<Integer,Unified.Source> sources=new HashMap<>(); // indexer only
  final Set<Integer> pending=new HashSet<>(),loaded=new HashSet<>();
  final Map<Integer,Long> freshUntil=new HashMap<>();
  final String[] tabs={"Início","Filmes","Séries","Ao vivo","Minha Lista","Buscar","Perfil","Animes","Doramas"};
  final int[] navOrder={3,0,1,2,7,8,4,5,6};
- final int[] order={17,1,16,5,6,18,19,10,2,3,4,7,15,20,0,13,14,8,9,11,12};
+ final int[] order={17,1,16,22,3,2,21,5,6,18,19,10,4,7,15,20,0,13,14,8,9,11,12};
  final int[] vodOrder={13,14,8,9,11,12};
  volatile boolean vodRequested,vodStarted;
  volatile boolean vodIndexLoading;
@@ -63,7 +64,7 @@ final class Lounge {
    String label(){return displayName;}
  }
  Lounge(MainActivity m){
-    a=m;fastIndex=new FastIndex(a.getCacheDir());liveIndex=new FastIndex(a.getCacheDir(),"live-v25.bin.gz");thumbnails=new File(a.getCacheDir(),"thumb-v22");layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(0);layer.addView(shell,-1,-1);
+    a=m;fastIndex=new FastIndex(a.getCacheDir());liveIndex=new FastIndex(a.getCacheDir(),"live-v26.bin.gz");thumbnails=new File(a.getCacheDir(),"thumb-v22");layer=new FrameLayout(a);layer.setBackgroundColor(BG);shell=a.linear(0);layer.addView(shell,-1,-1);
     nav=a.linear(1);nav.setPadding(d(a.compact()?6:10),d(12),d(a.compact()?6:10),d(10));nav.setBackgroundColor(0xff0c151e);
     int screen=a.getResources().getConfiguration().screenWidthDp;navWidth=screen>=1000?182:screen>=760?153:120;
     shell.addView(nav,new LinearLayout.LayoutParams(d(navWidth),-1));
@@ -120,16 +121,22 @@ final class Lounge {
     if(!stopped&&!sources.isEmpty())publish(buildIndex(),true);});
  }
  void preload(){
-    for(String file:new String[]{"live-v22.bin.gz","unified-v22.bin.gz","live-v23.bin.gz","unified-v23.bin.gz","live-v24.bin.gz","unified-v24.bin.gz"})new File(a.getCacheDir(),file).delete();
-    List<Item> first=liveIndex.read();if(!first.isEmpty()){android.util.Log.i("ACabo","Fast index restored "+first.size());publish(first,false);Map<Integer,List<M3u.Channel>> backup=new HashMap<>();for(Item it:first)backup.computeIfAbsent(it.index,k->new ArrayList<>()).add(it.c);for(Map.Entry<Integer,List<M3u.Channel>> e:backup.entrySet())sources.put(e.getKey(),new Unified.Source(e.getKey(),0,e.getValue()));}
+    for(String file:new String[]{"live-v25.bin.gz","unified-v25.bin.gz","live-v22.bin.gz","unified-v22.bin.gz","live-v23.bin.gz","unified-v23.bin.gz","live-v24.bin.gz","unified-v24.bin.gz"})new File(a.getCacheDir(),file).delete();
+    List<Item> first=liveIndex.read();
+    if(!first.isEmpty()){
+        android.util.Log.i("ACabo","Fast index restored "+first.size());
+        // Merged streams cannot be reassigned to the first contributing list.
+        // Display the snapshot, then rebuild exclusively from the individual lists.
+        publish(first,false);
+    }
     // Load only linear television at launch. Films/episodes are indexed when their tab is entered.
     Set<Integer> fresh=new HashSet<>();boolean early=false;
     for(int i:order){if(stopped)break;if(Catalog.kind(Catalog.PICKS[i])!=0)continue;try{
       String p=Catalog.PICKS[i];List<M3u.Channel> cached=a.catalog.cached(p,true);if(cached.isEmpty())continue;a.hub.apply(p,cached);sources.put(i,new Unified.Source(i,Catalog.kind(p),cached));if(a.catalog.fresh(p))fresh.add(i);
-      if(first.isEmpty()&&!early&&(i==1||i==16)){List<Item> provisional=buildIndex();if(provisional.stream().anyMatch(x->x.kind()==0&&x.c.name.equals("Globo SP"))){publish(provisional,false);early=true;}}
+      if(first.isEmpty()&&!early&&(i==17||i==1||i==16)){List<Item> provisional=buildIndex();if(provisional.stream().anyMatch(x->x.kind()==0&&x.c.name.equals("Globo SP"))){publish(provisional,false);early=true;}}
     }catch(Exception ignored){}}
     if(!sources.isEmpty()){List<Item> merged=buildIndex();publish(merged,true);}
-    a.ui.post(()->{if(stopped||a.destroyed)return;initialized=true;initializing=false;for(int i:fresh){loaded.add(i);freshUntil.put(i,System.currentTimeMillis()+Catalog.TTL/2);}boolean force=forcedAfterInit;forcedAfterInit=false;refreshSources(force);if(vodRequested)requestVodCatalog();changed();});
+    a.ui.post(()->{if(stopped||a.destroyed)return;initialized=true;initializing=false;for(int i:fresh){loaded.add(i);freshUntil.put(i,a.catalog.updated(Catalog.PICKS[i])+Catalog.TTL);}boolean force=forcedAfterInit;forcedAfterInit=false;refreshSources(force);if(vodRequested)requestVodCatalog();changed();});
  }
  void requestVodCatalog(){
    vodRequested=true;if(stopped||!initialized||vodStarted||vodIndexLoading)return;
@@ -183,13 +190,22 @@ final class Lounge {
         if(got!=null)sources.put(i,new Unified.Source(i,Catalog.kind(Catalog.PICKS[i]),got));
         a.ui.post(()->{if(a.destroyed||stopped)return;pending.remove(i);loaded.add(i);freshUntil.put(i,System.currentTimeMillis()+(got==null||isStale?10*60*1000L:Catalog.TTL));if(got==null){unavailableSources.add(i);staleSources.remove(i);}else{unavailableSources.remove(i);if(isStale)staleSources.add(i);else staleSources.remove(i);}failed=unavailableSources.size();changed();});
         // Merge bursts, not once per source; first usable live result gets priority.
-        if(got!=null&&(mergeJob==null||mergeJob.isDone()))mergeJob=indexer.schedule(()->{if(!stopped)publish(buildIndex(),true);},i==17||i==1?80:650,TimeUnit.MILLISECONDS);
+        if(got!=null){
+            boolean cold=items.isEmpty();long now=android.os.SystemClock.elapsedRealtime();
+            if(mergeJob==null||mergeJob.isDone())queuedAt=now;
+            else if(cold||now-queuedAt>2800)return;
+            else mergeJob.cancel(false);
+            mergeJob=indexer.schedule(()->{if(!stopped)publish(buildIndex(),true);},cold?90:vodStarted?1000:700,TimeUnit.MILLISECONDS);
+        }
       });
     });
  }
  List<M3u.Channel> liveChannels(){List<M3u.Channel> ch=new ArrayList<>();for(Item i:items)if(i.kind()==0)ch.add(i.c);return ch;}
  void migrate(List<Item> list){
-    Map<java.lang.String,?> old=a.settings.getAll();android.content.SharedPreferences.Editor ed=a.settings.edit();boolean dirty=false;
+    Map<java.lang.String,?> old=a.settings.getAll();
+    boolean hasOld=false;for(String key:old.keySet())if((key.startsWith("fav:")||key.startsWith("pos:"))&&!key.startsWith("fav:u.")&&!key.startsWith("pos:u.")){hasOld=true;break;}
+    if(!hasOld)return;
+    android.content.SharedPreferences.Editor ed=a.settings.edit();boolean dirty=false;
     for(Item i:list){
       for(String alias:i.legacy){
         if(Boolean.TRUE.equals(old.get("fav:"+alias))&&!old.containsKey("fav:"+i.key)){ed.putBoolean("fav:"+i.key,true);dirty=true;}

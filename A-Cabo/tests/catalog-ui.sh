@@ -6,7 +6,7 @@ adb install -r A-Cabo.apk
 adb shell am force-stop "$P"
 adb shell pm clear "$P"
 adb shell run-as "$P" mkdir -p cache/playlists shared_prefs
-adb shell run-as "$P" rm -f cache/unified-v25.bin.gz cache/live-v25.bin.gz
+adb shell run-as "$P" rm -f cache/unified-v26.bin.gz cache/live-v26.bin.gz
 media=$(mktemp -d)
 # Full HD fixture, low-complexity original monochrome frames; HLS path intentionally has no suffix.
 ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=blue:s=1920x1080:r=10 -t 90 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 20 -sc_threshold 0 -hls_time 2 -hls_list_size 0 -hls_playlist_type vod "$media/test.m3u8"
@@ -29,12 +29,13 @@ trap cleanup EXIT
 adb reverse tcp:8766 tcp:8766
 python3 - <<'PY'
 import hashlib,subprocess,time
-paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u"]
+paths=["Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u","Brasil/tblack.m3u","Brasil/alandlon.m3u"]
 def entry(name,group,slug):
     url="http://127.0.0.1:8766/linear" if slug=="sp.m3u8" else "http://127.0.0.1:8766/missing.mp4" if slug=="sp-bad" else "http://127.0.0.1:8766/sem-sinal.mp4" if slug=="dead-sbt" else "https://example.invalid/"+slug
     return f'#EXTINF:-1 group-title="{group}",{name}\n{url}\n' 
 data={6:entry("SBT","Abertos","dead-sbt"),17:entry("Globo SP HD","Abertos","sp-bad")+entry("X Sports","Esportes","xsports.m3u8"),18:entry("Tennis Channel","Sports","tennis.m3u8"),19:entry("Discovery","Cinema","discovery.m3u8"),0:entry("Globo MG HD","Abertos","mg.m3u8")+entry("Globo RJ","Abertos","rj.m3u8")+entry("Band","Abertos","band.m3u8"),1:entry("Globo SP","Abertos","sp.m3u8"),8:entry("Filme Alfa","Aventura","alpha.mp4"),9:entry("Série Beta S01E01","Drama","beta1.mp4")+entry("Série Beta S01E02","Drama","beta2.mp4"),11:entry("Filme Gama","Aventura","gamma.mp4"),12:entry("Dorama Zeta S01E01","Doramas","dorama.mp4"),13:entry("Filme Alfa HD","Aventura","alpha2.mp4"),14:entry("Anime Delta S01E01","Animes","anime.mp4")}
 # Stress the live-only parse with mixed movies and clearly foreign linear entries.
+data[0]+=entry("Rádio Alfa","Rádios - Música","radio.m3u8")+entry("Globo SP [HD] (fonte 5)","Abertos","sp.m3u8")
 data[0]+="".join(entry("ZZZ Filme "+str(n),"VOD","movie/fixture"+str(n)+".mp4") for n in range(5000))
 data[0]+="".join(f'#EXTINF:-1 tvg-id="foreign{n}.cn" tvg-language="Chinese" group-title="China",Foreign {n}\nhttps://example.invalid/foreign{n}.m3u8\n' for n in range(800))
 xml='<map>' 
@@ -85,6 +86,13 @@ root=screen()
 texts=[n.get("text","") for n in root.iter("node")]
 print("Default live:",texts);shot("A-Cabo-live.png")
 assert any("1080p" in x for x in texts),"Full HD playback resolution"
+assert not any("Rádio Alfa" in x for x in texts),"audio excluded from TV"
+assert any("Menu abre diagnóstico" in x for x in texts),"remote hint"
+# Confirm the preview aspect ratio after the first layout pass.
+surface=next(n for n in root.iter("node") if n.get("class")=="android.view.SurfaceView") if any(n.get("class")=="android.view.SurfaceView" for n in root.iter("node")) else None
+if surface is not None:
+    x,y,x2,y2=map(int,re.findall(r"\d+",surface.get("bounds")))
+    assert abs((x2-x)/(y2-y)-16/9)<.08,"uncropped 16:9 preview"
 assert not any("Foreign" in x for x in texts),"foreign channels excluded"
 assert all(x in texts for x in ["Filmes","Séries","Animes","Doramas","Ao vivo","Guia"]),"persistent menu and default live pane"
 assert texts.index("Ao vivo")<texts.index("Início")<texts.index("Filmes"),"live first"
@@ -115,7 +123,8 @@ tap(root,"Ao vivo");time.sleep(2);root=screen();names=[n.get("text","") for n in
 assert names.index("Globo SP")<names.index("Globo RJ")<names.index("Globo MG"),"regional order"
 tap(root,"Favoritos");time.sleep(1);root=screen();names=[n.get("text","") for n in root.iter("node")];print("Favorites:",names)
 assert "Globo SP" in names and "Canal Teste" not in names,"prioritized favorites only"
-tap(root,"Perfil");time.sleep(.4);root=screen();tap(root,"Diagnóstico de canais");time.sleep(.4);root=screen()
+subprocess.run(["adb","shell","input","keyevent","82"],check=True)
+time.sleep(.6);root=screen()
 diagnostic=[n.get("text","") for n in root.iter("node")];print("Diagnostic:",diagnostic);shot("A-Cabo-diagnostico.png")
 assert "Diagnóstico de canais" in diagnostic and any("vídeo confirmado" in x for x in diagnostic),"device-local diagnosis"
 assert any("9 canais" in x for x in diagnostic),"synthetic catalog isolated from external Central"

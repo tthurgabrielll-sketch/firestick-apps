@@ -14,9 +14,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 final class PlaybackFactory {
  static final String[] QUALITY={"Automática • até Full HD","4K • quando disponível","HD 720p • leve","SD 480p • economia"};
  static ExoPlayer create(Context context,M3u.Stream stream,boolean live,int mode){
-   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(6500).setReadTimeoutMs(10000).setAllowCrossProtocolRedirects(false).setUserAgent("A-Cabo/2.5").setDefaultRequestProperties(stream.headers);
+   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setConnectTimeoutMs(live?4200:6500).setReadTimeoutMs(live?7200:10000).setAllowCrossProtocolRedirects(false).setUserAgent("A-Cabo/2.6").setDefaultRequestProperties(stream.headers);
    ExoPlayer p=new ExoPlayer.Builder(context,new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
-     .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(live?2200:3000,live?11000:18000,500,1000).setTargetBufferBytes((live?8:12)*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build())
+     .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(live?3200:4000,live?12500:18000,live?650:700,live?1500:1400).setTargetBufferBytes((live?8:12)*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build())
      .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context,http)))
      .setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();
    quality(p,mode);p.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT,true);return p;

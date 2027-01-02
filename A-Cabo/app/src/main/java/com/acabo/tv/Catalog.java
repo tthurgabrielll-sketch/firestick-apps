@@ -10,8 +10,8 @@ import java.util.*;
 
 final class Catalog {
     static final String ROOT="https://iptv-org.github.io/iptv/";
-    static final String[] PICKS={"Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u"};
-    static final String[] TITLES={"TV Mundial","TV aberta Brasil","Brasil IPTV","Brasil público","Brasil completo","Abertos regionais","Esportes","Brasil unificado","Cinema mundial","Séries mundiais","Canais de cinema","Filmes Brasil","Doramas","Filmes HD","Séries HD","Brasil gratuito","TV aberta – Brasil","Brasil · Fontes diretas","Esportes internacionais","Cinema e variedades","Portugal · Fontes diretas"};
+    static final String[] PICKS={"Brasil/0.m3u","Brasil/1.m3u","Brasil/2.m3u","Brasil/3.m3u","Brasil/4.m3u","Brasil/5.m3u","Brasil/6.m3u","Brasil/7.m3u","Filmes/8.m3u","Series/9.m3u","Extras/filmes-series-br.m3u","Filmes/11.m3u","Series/12.m3u","Extras/filmes-hd.m3u","Series/14.m3u","Brasil/15.m3u","countries/br.m3u","Extras/br.m3u","categories/sports.m3u","Extras/movies.m3u","Extras/pt.m3u","Brasil/tblack.m3u","Brasil/alandlon.m3u"};
+    static final String[] TITLES={"TV Mundial","TV aberta Brasil","Brasil IPTV","Brasil público","Brasil completo","Abertos regionais","Esportes","Brasil unificado","Cinema mundial","Séries mundiais","Canais de cinema","Filmes Brasil","Doramas","Filmes HD","Séries HD","Brasil gratuito","TV aberta – Brasil","Brasil · Fontes diretas","Esportes internacionais","Cinema e variedades","Portugal · Fontes diretas","TBlack · Brasil","AlanDlon · Brasil"};
     static int kind(String path){return path.startsWith("Filmes/")||path.equals(PICKS[13])?1:path.startsWith("Series/")?2:0;}
     static final Map<String,String> EXTRA=new LinkedHashMap<>();
     static {
@@ -31,6 +31,8 @@ final class Catalog {
         EXTRA.put(PICKS[13],"https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u");
         EXTRA.put(PICKS[14],"https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/series-hd.m3u");
         EXTRA.put(PICKS[15],"https://raw.githubusercontent.com/rmf191084-byte/lista-iptv-brasil-gratuita/main/lista.m3u");
+        EXTRA.put(PICKS[21],"https://ewertonmendes.github.io/tblack-iptv/playlist.m3u");
+        EXTRA.put(PICKS[22],"https://raw.githubusercontent.com/AlanDlon/iptv-brasil/main/brasil.m3u");
         EXTRA.put("Extras/inspiration.m3u","https://github.com/inspirationlinks/m3u/raw/live/tv.m3u");
         EXTRA.put("Extras/filmes-hd.m3u","https://raw.githubusercontent.com/Mickagool/IPTV-BR/main/filmes-hd.m3u");
         EXTRA.put("Extras/filmes-series-br.m3u","https://raw.githubusercontent.com/ricardschmidt/Iptv-Brasil-2026/master/listas/ao-vivo/BR-filmes-series.m3u");
@@ -60,7 +62,7 @@ final class Catalog {
         try(InputStream in=input; ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("Arquivo excede o limite");out.write(b,0,n);}return out.toByteArray();}
     }
     static HttpURLConnection connect(String url)throws IOException{
-        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(5500);c.setReadTimeout(12000);c.setInstanceFollowRedirects(true);c.setRequestProperty("User-Agent","A-Cabo/1.0");return c;
+        HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(5500);c.setReadTimeout(12000);c.setInstanceFollowRedirects(true);c.setRequestProperty("User-Agent","A-Cabo/2.6");return c;
     }
     private static void writeAtomic(File f,byte[] bytes)throws IOException{
         File temp=File.createTempFile("incoming",".tmp",f.getParentFile());try{
@@ -104,7 +106,7 @@ final class Catalog {
                         try(OutputStream out=new FileOutputStream(temp)){out.write(list.getBytes(StandardCharsets.UTF_8));}
                     }
                     if(!isM3u(temp))throw new IOException("Resposta não é M3U");
-                    List<M3u.Channel> cs=parseFile(temp,path,liveOnly);if(cs.isEmpty()&&!liveOnly)throw new IOException("Lista remota vazia");
+                    List<M3u.Channel> cs=parseFile(temp,path,liveOnly);if(cs.isEmpty())throw new IOException("Lista remota vazia");
                     synchronized(LOCK){if(!temp.renameTo(f))throw new IOException("Falha ao gravar cache");evict(f);}
                     String newTag=connection.getHeaderField("ETag");
                     prefs.edit().putLong("updated:"+path,System.currentTimeMillis()).putString("etag:"+path,newTag==null?"":newTag).apply();return new Result(cs,false);
